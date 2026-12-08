@@ -1,0 +1,136 @@
+{
+  "info": {
+    "name": "ai-101-springboot (Llama, free)",
+    "description": "Local Llama endpoints only - every request here is free. Claude requests are in a separate collection, ai-101-springboot-claude-PAID.postman_collection.json, so running this one can never bill you.\n\nNeeds: `ollama serve` and the app running (`mvn spring-boot:run`).\n\nKept in sync with the controllers by PostmanCollectionSyncTest: `mvn test` fails if an endpoint is missing here or a request points at an endpoint that no longer exists.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Runs after every request in this collection.",
+          "if (pm.response.code === 200) {",
+          "    pm.test('Answered by Llama, not Claude', () => {",
+          "        const model = pm.response.json().model;",
+          "        pm.expect(model, 'model').to.be.a('string').and.not.empty;",
+          "        pm.expect(model.toLowerCase()).to.not.include('claude');",
+          "    });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Chat (default path -> Llama)",
+      "request": {
+        "method": "POST",
+        "header": [ { "key": "Content-Type", "value": "application/json" } ],
+        "body": { "mode": "raw", "raw": "{\n  \"message\": \"Give me one fun fact about the JVM.\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/chat", "host": [ "{{baseUrl}}" ], "path": [ "api", "chat" ] }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('Has a reply', () => pm.expect(pm.response.json().reply).to.be.a('string').and.not.empty);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Chat with tools (default path -> Llama)",
+      "request": {
+        "method": "POST",
+        "header": [ { "key": "Content-Type", "value": "application/json" } ],
+        "body": { "mode": "raw", "raw": "{\n  \"message\": \"What day of the week is it in Tokyo right now, and what is 1234.5 * 6789 / 3?\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/tools/chat", "host": [ "{{baseUrl}}" ], "path": [ "api", "tools", "chat" ] }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('Has a reply', () => pm.expect(pm.response.json().reply).to.be.a('string'));",
+              "pm.test('Lists tool calls', () => pm.expect(pm.response.json().toolCalls).to.be.an('array'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Llama chat (explicit path)",
+      "request": {
+        "method": "POST",
+        "header": [ { "key": "Content-Type", "value": "application/json" } ],
+        "body": { "mode": "raw", "raw": "{\n  \"message\": \"In one sentence, what is Spring Boot?\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/llama/chat", "host": [ "{{baseUrl}}" ], "path": [ "api", "llama", "chat" ] }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('Has a reply', () => pm.expect(pm.response.json().reply).to.be.a('string').and.not.empty);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Llama chat with tools (explicit path)",
+      "request": {
+        "method": "POST",
+        "header": [ { "key": "Content-Type", "value": "application/json" } ],
+        "body": { "mode": "raw", "raw": "{\n  \"message\": \"What is (17.5 + 4) ^ 2?\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/llama/tools/chat", "host": [ "{{baseUrl}}" ], "path": [ "api", "llama", "tools", "chat" ] }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('Lists tool calls', () => pm.expect(pm.response.json().toolCalls).to.be.an('array'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Empty message -> 400",
+      "request": {
+        "method": "POST",
+        "header": [ { "key": "Content-Type", "value": "application/json" } ],
+        "body": { "mode": "raw", "raw": "{\n  \"message\": \"\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/chat", "host": [ "{{baseUrl}}" ], "path": [ "api", "chat" ] }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 400', () => pm.response.to.have.status(400));",
+              "pm.test('Explains the error', () => pm.expect(pm.response.json().error).to.include('message'));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

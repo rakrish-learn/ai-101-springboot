@@ -1,0 +1,15 @@
+# Build output
+target/
+
+# IDE (may hold local paths and run-config env vars such as API keys)
+.idea/
+*.iml
+.vscode/
+
+# Local secrets and overrides
+.env
+*.env
+application-local.properties
+
+# OS
+.DS_Store

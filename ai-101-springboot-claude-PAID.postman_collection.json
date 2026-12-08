@@ -1,0 +1,67 @@
+{
+  "info": {
+    "name": "ai-101-springboot - Claude (PAID)",
+    "description": "PAID: every request in this collection calls the Claude API and is billed to your Anthropic account. Kept separate from the free Llama collection on purpose.\n\nNeeds: the app running (`mvn spring-boot:run`) with ANTHROPIC_API_KEY set (or `ant auth login`).\n\nKept in sync with the controllers by PostmanCollectionSyncTest.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (pm.response.code === 200) {",
+          "    pm.test('Answered by Claude', () => pm.expect(pm.response.json().model).to.match(/^claude-/));",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Claude chat (PAID)",
+      "request": {
+        "method": "POST",
+        "header": [ { "key": "Content-Type", "value": "application/json" } ],
+        "body": { "mode": "raw", "raw": "{\n  \"message\": \"Give me one fun fact about the JVM.\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/claude/chat", "host": [ "{{baseUrl}}" ], "path": [ "api", "claude", "chat" ] }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('Has a reply', () => pm.expect(pm.response.json().reply).to.be.a('string').and.not.empty);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Claude chat with tools (PAID)",
+      "request": {
+        "method": "POST",
+        "header": [ { "key": "Content-Type", "value": "application/json" } ],
+        "body": { "mode": "raw", "raw": "{\n  \"message\": \"What day of the week is it in Tokyo right now, and what is 1234.5 * 6789 / 3?\"\n}" },
+        "url": { "raw": "{{baseUrl}}/api/claude/tools/chat", "host": [ "{{baseUrl}}" ], "path": [ "api", "claude", "tools", "chat" ] }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('Lists tool calls', () => pm.expect(pm.response.json().toolCalls).to.be.an('array'));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+package com.example.ai101;
+
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.config.BeanDefinition;
+import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
+import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.core.type.filter.AnnotationTypeFilter;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.io.IOException;
+import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Keeps the Postman collections current: fails if a controller endpoint has no Postman request, if a request
+ * points at an endpoint that no longer exists, or if a Claude (paid) request ends up in the free collection.
+ * Reads the JSON files only - no server, no network.
+ */
+class PostmanCollectionSyncTest {
+
+    private static final Path FREE = Path.of("ai-101-springboot.postman_collection.json");
+    private static final Path PAID = Path.of("ai-101-springboot-claude-PAID.postman_collection.json");
+    private static final String CLAUDE_PREFIX = "/api/claude/";
+
+    @Test
+    void everyEndpointHasARequestAndEveryRequestHasAnEndpoint() throws Exception {
+        Set<String> endpoints = controllerEndpoints();
+        Set<String> requests = new TreeSet<>(requests(FREE));
+        requests.addAll(requests(PAID));
+
+        Set<String> missing = new TreeSet<>(endpoints);
+        missing.removeAll(requests);
+        assertTrue(missing.isEmpty(), "Endpoints with no Postman request - add them to the collection: " + missing);
+
+        Set<String> stale = new TreeSet<>(requests);
+        stale.removeAll(endpoints);
+        assertTrue(stale.isEmpty(), "Postman requests for endpoints that no longer exist: " + stale);
+    }
+
+    @Test
+    void claudeRequestsOnlyInThePaidCollection() throws Exception {
+        List<String> claudeInFree = requests(FREE).stream().filter(r -> r.contains(CLAUDE_PREFIX)).toList();
+        assertTrue(claudeInFree.isEmpty(), "Paid Claude requests in the free collection: " + claudeInFree);
+
+        List<String> notClaudeInPaid = requests(PAID).stream().filter(r -> !r.contains(CLAUDE_PREFIX)).toList();
+        assertTrue(notClaudeInPaid.isEmpty(), "Non-Claude requests in the PAID collection: " + notClaudeInPaid);
+    }
+
+    /** "POST /api/chat" for every mapping of every @RestController in the app. */
+    private static Set<String> controllerEndpoints() throws ClassNotFoundException {
+        var scanner = new ClassPathScanningCandidateComponentProvider(false);
+        scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));
+
+        Set<String> endpoints = new TreeSet<>();
+        for (BeanDefinition bean : scanner.findCandidateComponents("com.example.ai101")) {
+            Class<?> type = Class.forName(bean.getBeanClassName());
+            RequestMapping base = AnnotatedElementUtils.findMergedAnnotation(type, RequestMapping.class);
+            String[] prefixes = base == null || base.path().length == 0 ? new String[]{""} : base.path();
+            for (Method method : type.getDeclaredMethods()) {
+                RequestMapping mapping = AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping.class);
+                if (mapping == null) continue;
+                for (String prefix : prefixes) {
+                    for (String path : mapping.path()) {
+                        for (var verb : mapping.method()) {
+                            endpoints.add(verb.name() + " " + prefix + path);
+                        }
+                    }
+                }
+            }
+        }
+        assertFalse(endpoints.isEmpty(), "No controller endpoints found - check the package name");
+        return endpoints;
+    }
+
+    /** "POST /api/chat" for every request in a collection, duplicates removed. */
+    private static Set<String> requests(Path collection) throws IOException {
+        assertTrue(Files.exists(collection), "Missing Postman collection: " + collection.toAbsolutePath());
+        List<Map<String, Object>> requests = JsonPath.read(Files.readString(collection), "$..request");
+        Set<String> result = new TreeSet<>();
+        for (Map<String, Object> request : requests) {
+            Object url = request.get("url");
+            String raw = url instanceof Map<?, ?> m ? String.valueOf(m.get("raw")) : String.valueOf(url);
+            result.add(request.get("method") + " " + raw.replace("{{baseUrl}}", ""));
+        }
+        return result;
+    }
+}

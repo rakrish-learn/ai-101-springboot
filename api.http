@@ -1,0 +1,51 @@
+### ---------- Local Llama (default, free) ----------
+
+### Chat - no model in the path -> Llama
+POST http://localhost:8080/api/chat
+Content-Type: application/json
+
+{
+  "message": "Give me one fun fact about the JVM."
+}
+
+### Chat with tools - Llama
+POST http://localhost:8080/api/tools/chat
+Content-Type: application/json
+
+{
+  "message": "What day of the week is it in Tokyo right now, and what is 1234.5 * 6789 / 3?"
+}
+
+### Same, with the model named explicitly
+POST http://localhost:8080/api/llama/tools/chat
+Content-Type: application/json
+
+{
+  "message": "What is (17.5 + 4) ^ 2?"
+}
+
+### Empty message -> expect 400
+POST http://localhost:8080/api/chat
+Content-Type: application/json
+
+{
+  "message": ""
+}
+
+### ---------- Claude (PAID - every request is billed) ----------
+
+### Chat - Claude
+POST http://localhost:8080/api/claude/chat
+Content-Type: application/json
+
+{
+  "message": "Give me one fun fact about the JVM."
+}
+
+### Chat with tools - Claude
+POST http://localhost:8080/api/claude/tools/chat
+Content-Type: application/json
+
+{
+  "message": "What day of the week is it in Tokyo right now, and what is 1234.5 * 6789 / 3?"
+}
