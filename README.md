@@ -158,3 +158,7 @@ mvn test
 ```
 Free. Ollama and Claude are both replaced with fakes, so no model or network is needed.
 `PostmanCollectionSyncTest` also checks that the Postman collections match the endpoints (see [Postman](#postman)).
+
+## License
+
+[MIT](LICENSE)
