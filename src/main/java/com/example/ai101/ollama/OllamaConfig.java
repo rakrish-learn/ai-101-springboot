@@ -1,4 +1,4 @@
-package com.example.ai101.llama;
+package com.example.ai101.ollama;
 
 import com.example.ai101.conversation.ConversationLimits;
 import com.example.ai101.conversation.ConversationStore;

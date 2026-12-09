@@ -9,15 +9,13 @@ import com.example.ai101.claude.ClaudeExceptionHandler;
 import com.example.ai101.claude.ClaudeToolChatService;
 import com.example.ai101.conversation.ConversationBusyException;
 import com.example.ai101.conversation.ConversationEndpointMismatchException;
-import com.example.ai101.conversation.ConversationLimits;
 import com.example.ai101.conversation.ConversationNotFoundException;
 import com.example.ai101.conversation.ConversationStore;
-import com.example.ai101.conversation.InMemoryConversationStore;
-import com.example.ai101.llama.LlamaChatService;
-import com.example.ai101.llama.LlamaController;
-import com.example.ai101.llama.LlamaToolChatService;
-import com.example.ai101.llama.OllamaExceptionHandler;
-import com.example.ai101.tools.ToolAnswer;
+import com.example.ai101.ollama.OllamaChatService;
+import com.example.ai101.ollama.OllamaController;
+import com.example.ai101.ollama.OllamaToolChatService;
+import com.example.ai101.ollama.OllamaExceptionHandler;
+import com.example.ai101.api.ToolAnswer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -26,8 +24,6 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.client.ResourceAccessException;
 
-import java.time.Clock;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -46,15 +42,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** The URL decides the model: Llama by default, Claude only on /api/claude/... . All chat services are mocks. */
 class RoutingTest {
 
-    private final LlamaChatService llama = mock(LlamaChatService.class);
-    private final LlamaToolChatService llamaTools = mock(LlamaToolChatService.class);
+    private final OllamaChatService llama = mock(OllamaChatService.class);
+    private final OllamaToolChatService llamaTools = mock(OllamaToolChatService.class);
     private final ClaudeChatService claude = mock(ClaudeChatService.class);
     private final ClaudeToolChatService claudeTools = mock(ClaudeToolChatService.class);
-    private final ConversationLimits limits = new ConversationLimits(20, Duration.ofMinutes(30), 1000);
-    private final ConversationStore<Map<String, Object>> llamaStore =
-            new InMemoryConversationStore<>(limits, m -> "user".equals(m.get("role")), Clock.systemUTC());
-    private final ConversationStore<MessageParam> claudeStore =
-            new InMemoryConversationStore<>(limits, m -> true, Clock.systemUTC());
+    private final ConversationStore<Map<String, Object>> llamaStore = TestStores.ollama();
+    private final ConversationStore<MessageParam> claudeStore = TestStores.claude();
     private MockMvc mvc;
 
     @BeforeEach
@@ -67,7 +60,7 @@ class RoutingTest {
         when(claudeTools.ask(anyString(), any())).thenReturn(new ToolAnswer("claude tools", List.of(), "conv-4"));
 
         mvc = MockMvcBuilders.standaloneSetup(
-                        new LlamaController(llama, llamaTools, llamaStore),
+                        new OllamaController(llama, llamaTools, llamaStore),
                         new ClaudeController(claude, claudeTools, claudeStore, "claude-haiku-5-5"))
                 .setControllerAdvice(new ApiExceptionHandler(), new ClaudeExceptionHandler(),
                         new OllamaExceptionHandler("llama3.1:8b"))

@@ -1,5 +1,7 @@
 package com.example.ai101.conversation;
 
+import com.example.ai101.trace.AiTrace;
+
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Comparator;
@@ -64,6 +66,10 @@ public class InMemoryConversationStore<M> implements ConversationStore<M> {
         int cut = cutIndex(messages);
         conversation.setMessages(messages.subList(cut, messages.size()));
         conversation.touch(clock.instant());
+        if (cut > 0) {
+            AiTrace.log.info("conversation {}: dropped {} oldest message(s) to stay within conversation.max-messages",
+                    conversation.id(), cut);
+        }
         return cut;
     }
 

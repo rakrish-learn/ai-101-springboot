@@ -1,4 +1,4 @@
-package com.example.ai101.llama;
+package com.example.ai101.ollama;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;

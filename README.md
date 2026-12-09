@@ -199,33 +199,63 @@ When you add, rename or remove an endpoint, update the collection (and `api.http
 
 ## How the code is organized
 
-Base package `com.example.ai101`. Each model's code is in its own package:
+Base package `com.example.ai101`. One package per provider, plus packages shared by both:
+
+```
+com.example.ai101
+├── api/            request/response records, answers, common errors      (shared)
+├── conversation/   conversation memory: store interface + in-memory store  (shared)
+├── tools/          the tools, and ToolRunner that runs them                (shared)
+├── trace/          model traffic logging, request ids                      (shared)
+├── ollama/         local models through Ollama (the default, free)
+└── claude/         Claude through the Anthropic SDK (only on /api/claude, paid)
+```
+
+### How a request flows
+
+```
+POST /api/tools/chat
+  → OllamaController            reads the JSON body
+  → OllamaToolChatService       loads the conversation, runs the tool loop, saves the conversation
+      → OllamaClient            one HTTP call per round:  POST http://localhost:11434/api/chat
+      → ToolRunner              runs each tool the model asks for
+  ← {"model", "reply", "toolCalls", "conversationId"}
+```
+
+The Claude path is the same shape: `ClaudeController` → `ClaudeToolChatService` → Anthropic SDK and
+`ToolRunner`. Plain chat (`/api/chat`) skips the tools: one model call per request.
+
+### Classes
 
 | Package / class | Role |
 |---|---|
 | `Ai101Application` | Spring Boot entry point |
-| `api/ChatApi` | Request/response records shared by both models |
-| `api/ApiExceptionHandler` | Common errors (400, 422) |
+| `api/ChatApi` | HTTP request/response records, shared by both providers |
+| `api/ChatAnswer`, `api/ToolAnswer` | What the chat services return to the controllers |
+| `api/ApiExceptionHandler` | Common errors: 400, 404, 409, 422 |
+| `ollama/OllamaController` | `/api/chat`, `/api/tools/chat`, `/api/llama/...` (the URLs keep "llama", the default model) |
+| `ollama/OllamaChatService` | Plain chat: one call, no tools |
+| `ollama/OllamaToolChatService` | Tool-use loop |
+| `ollama/OllamaClient`, `ollama/OllamaConfig` | HTTP client for Ollama's `/api/chat` (no SDK needed), conversation store |
+| `ollama/OllamaExceptionHandler` | Ollama errors: 503 not running, 502 model missing |
 | `claude/ClaudeController` | `/api/claude/...` |
-| `claude/ClaudeChatService` | Claude, one call, no tools |
-| `claude/ClaudeToolChatService` | Claude tool-use loop |
-| `claude/ClaudeConfig` | Anthropic SDK client |
-| `claude/ClaudeExceptionHandler` | Claude API errors (401, 429, 5xx) |
-| `llama/LlamaController` | `/api/chat`, `/api/tools/chat`, `/api/llama/...` |
-| `llama/LlamaChatService` | Llama, one call, no tools |
-| `llama/LlamaToolChatService` | Llama tool-use loop |
-| `llama/OllamaClient`, `llama/OllamaConfig` | HTTP client for Ollama's `/api/chat`, no SDK needed |
-| `llama/OllamaExceptionHandler` | Ollama errors (503 not running, 404 model missing) |
-| `conversation/*` | Conversation memory: `ConversationStore` interface, in-memory implementation, limits |
-| `tools/*` | Tools, shared by both models |
+| `claude/ClaudeChatService` | Plain chat: one call, no tools |
+| `claude/ClaudeToolChatService` | Tool-use loop |
+| `claude/ClaudeConfig` | Anthropic SDK client, conversation store |
+| `claude/ClaudeExceptionHandler` | Claude API errors: bad API key → 502, rate limited → 429, other API errors → 502 |
+| `claude/ClaudeTrace`, `claude/ClaudeReplies` | Claude traffic logging; reading reply text |
+| `conversation/ConversationStore` | Interface: start or continue, save, release, find, delete |
+| `conversation/InMemoryConversationStore` | The implementation: limits, trimming, expiry |
+| `tools/AgentTool` | Interface every tool implements |
+| `tools/ToolRunner` | Runs a requested tool; any problem becomes an error result for the model |
+| `tools/CalculatorTool`, `tools/CurrentTimeTool` | The built-in tools |
 | `trace/AiTrace`, `trace/RequestTraceFilter` | Model traffic logging, request ids |
-| `claude/ClaudeTrace` | Claude-specific traffic logging |
 
 Both tool loops work the same way. Each sends the conversation with the tool list, runs every tool
 the model asks for, sends the results back, and repeats until the model answers. A loop gives up
 after `*.max-tool-rounds` round trips. Only the message format differs:
 
-| | Claude | Llama (Ollama) |
+| | Claude | Ollama |
 |---|---|---|
 | Model asks for a tool | `stop_reason: "tool_use"` + `tool_use` blocks | `message.tool_calls` |
 | Results go back as | `tool_result` blocks in one user message | one `role: "tool"` message per call |
@@ -247,8 +277,8 @@ Create a Spring `@Component` that implements `AgentTool`. Give it:
 - `properties()`: the input fields, as a JSON-schema map
 - `execute(input)`: the code that runs
 
-It's picked up automatically and offered to both providers. `definition()` builds the Claude format
-(strict mode: every property required, no extra properties) and `llamaDefinition()` builds the Ollama
+It's picked up automatically and offered to both providers. `claudeDefinition()` builds the Claude format
+(strict mode: every property required, no extra properties) and `ollamaDefinition()` builds the Ollama
 format.
 
 Throw `IllegalArgumentException` for bad input. The message goes back to the model as an error

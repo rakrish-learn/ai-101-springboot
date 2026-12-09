@@ -1,4 +1,6 @@
-package com.example.ai101.tools;
+package com.example.ai101.api;
+
+import com.example.ai101.tools.ToolCall;
 
 import java.util.List;
 

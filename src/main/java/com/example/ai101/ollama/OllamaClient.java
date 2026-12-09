@@ -1,4 +1,4 @@
-package com.example.ai101.llama;
+package com.example.ai101.ollama;
 
 import com.example.ai101.trace.AiTrace;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Thin client for Ollama's native chat endpoint (POST /api/chat), used by both Llama services.
+ * Thin client for Ollama's native chat endpoint (POST /api/chat), used by both Ollama chat services.
  * No SDK needed: Spring's RestClient plus Jackson.
  */
 @Component

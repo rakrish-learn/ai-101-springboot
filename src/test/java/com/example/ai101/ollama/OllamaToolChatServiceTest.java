@@ -1,9 +1,10 @@
-package com.example.ai101.llama;
+package com.example.ai101.ollama;
 
 import com.example.ai101.tools.CalculatorTool;
 import com.example.ai101.tools.CurrentTimeTool;
-import com.example.ai101.tools.ToolAnswer;
+import com.example.ai101.api.ToolAnswer;
 import org.junit.jupiter.api.BeforeEach;
+import com.example.ai101.TestStores;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -16,25 +17,20 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 /** Runs the Llama tool loop against a fake Ollama server - no model, no network. */
-class LlamaToolChatServiceTest {
+class OllamaToolChatServiceTest {
 
-    static com.example.ai101.conversation.ConversationStore<java.util.Map<String, Object>> newStore() {
-        return new com.example.ai101.conversation.InMemoryConversationStore<>(
-                new com.example.ai101.conversation.ConversationLimits(20, java.time.Duration.ofMinutes(30), 1000),
-                m -> "user".equals(m.get("role")), java.time.Clock.systemUTC());
-    }
 
     private MockRestServiceServer ollama;
-    private LlamaToolChatService service;
-    private LlamaChatService plainService;
+    private OllamaToolChatService service;
+    private OllamaChatService plainService;
 
     @BeforeEach
     void setUp() {
         RestClient.Builder builder = RestClient.builder().baseUrl("http://ollama.test");
         ollama = MockRestServiceServer.bindTo(builder).build();
         OllamaClient client = new OllamaClient(builder.build(), "llama3.1:8b");
-        service = new LlamaToolChatService(client, List.of(new CalculatorTool(), new CurrentTimeTool()), newStore(), 10);
-        plainService = new LlamaChatService(client, newStore());
+        service = new OllamaToolChatService(client, List.of(new CalculatorTool(), new CurrentTimeTool()), TestStores.ollama(), 10);
+        plainService = new OllamaChatService(client, TestStores.ollama());
     }
 
     @Test
@@ -96,8 +92,8 @@ class LlamaToolChatServiceTest {
     void stopsAModelThatNeverStopsAskingForTools() {
         RestClient.Builder builder = RestClient.builder().baseUrl("http://ollama.test");
         MockRestServiceServer stuckOllama = MockRestServiceServer.bindTo(builder).build();
-        var limited = new LlamaToolChatService(new OllamaClient(builder.build(), "llama3.1:8b"),
-                List.of(new CalculatorTool()), newStore(), 2);
+        var limited = new OllamaToolChatService(new OllamaClient(builder.build(), "llama3.1:8b"),
+                List.of(new CalculatorTool()), TestStores.ollama(), 2);
         // The model asks for a tool every time. 2 tool rounds + 1 final try = exactly 3 calls, then stop.
         stuckOllama.expect(org.springframework.test.web.client.ExpectedCount.times(3),
                         requestTo("http://ollama.test/api/chat"))
@@ -140,13 +136,13 @@ class LlamaToolChatServiceTest {
 
     @Test
     void aFailedTurnIsNotSaved() {
-        var store = newStore();
+        var store = TestStores.ollama();
         var existing = store.startOrContinue(null, "tools");
         store.save(existing, new java.util.ArrayList<>(List.of(
                 java.util.Map.<String, Object>of("role", "user", "content", "Hi"),
                 java.util.Map.<String, Object>of("role", "assistant", "content", "Hello!"))));
         store.release(existing);
-        var limited = new LlamaToolChatService(
+        var limited = new OllamaToolChatService(
                 new OllamaClient(stuckOllamaBuilder(), "llama3.1:8b"), List.of(new CalculatorTool()), store, 0);
 
         assertThrows(IllegalStateException.class, () -> limited.ask("loop forever", existing.id()));

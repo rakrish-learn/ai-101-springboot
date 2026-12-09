@@ -14,7 +14,6 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 
 /** Plain chat with Claude: the stored history plus the new question, one API call, no tools. Billed. */
 @Service
@@ -60,24 +59,10 @@ public class ClaudeChatService {
 
             List<MessageParam> history = new ArrayList<>(params.messages());
             history.add(response.toParam());
-            saveAndLog(conversations, conversation, history);
-
-            String text = response.content().stream()
-                    .flatMap(block -> block.text().stream())
-                    .map(textBlock -> textBlock.text())
-                    .collect(Collectors.joining());
-            return new ChatAnswer(text, conversation.id());
+            conversations.save(conversation, history);
+            return new ChatAnswer(ClaudeReplies.text(response), conversation.id());
         } finally {
             conversations.release(conversation);
-        }
-    }
-
-    static void saveAndLog(ConversationStore<MessageParam> store, Conversation<MessageParam> conversation,
-                           List<MessageParam> messages) {
-        int dropped = store.save(conversation, messages);
-        if (dropped > 0) {
-            AiTrace.log.info("conversation {}: dropped {} oldest message(s) to stay within conversation.max-messages",
-                    conversation.id(), dropped);
         }
     }
 }

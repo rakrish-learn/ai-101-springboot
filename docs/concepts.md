@@ -35,8 +35,10 @@ as a calculator, and use the result. The model never runs anything itself.
 3. The app runs the tool and sends the result back as a new message.
 4. The model answers using the result, or asks for another tool. This loop is the core of every "agent".
 
-**In this project.** `tools/AgentTool` describes a tool once. `definition()` builds Claude's format,
-`llamaDefinition()` builds Ollama's. The loops are in `LlamaToolChatService` and `ClaudeToolChatService`.
+**In this project.** `tools/AgentTool` describes a tool once. `claudeDefinition()` builds Claude's
+format, `ollamaDefinition()` builds Ollama's. `tools/ToolRunner` runs whatever the model asks for and turns
+any problem into an error result. The loops are in `OllamaToolChatService` and `ClaudeToolChatService`; put
+them side by side and only the message format differs.
 
 **Trade-offs.**
 - The model decides *when* to call a tool from the description, so write descriptions carefully.

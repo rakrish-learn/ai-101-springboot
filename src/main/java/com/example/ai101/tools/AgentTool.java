@@ -7,28 +7,30 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * A tool Claude can call. Every Spring bean implementing this interface is offered to Claude
- * automatically - add a new tool by adding a new {@code @Component}.
+ * A tool a model can ask the app to run. Every Spring bean implementing this interface is offered to every
+ * provider automatically: add a new tool by adding a new {@code @Component}. The tool is described once
+ * here; {@link #claudeDefinition()} and {@link #ollamaDefinition()} turn that description into each
+ * provider's format.
  */
 public interface AgentTool {
 
-    /** Tool name as Claude sees it (snake_case, unique). */
+    /** Tool name as the model sees it (snake_case, unique). */
     String name();
 
-    /** What the tool does and when to use it - Claude decides from this text. */
+    /** What the tool does and when to use it. The model decides whether to call the tool from this text. */
     String description();
 
     /** JSON-schema "properties" map for the tool input. */
     Map<String, Object> properties();
 
-    /** Runs the tool. Throw {@link IllegalArgumentException} for bad input; the message goes back to Claude. */
+    /** Runs the tool. Throw {@link IllegalArgumentException} for bad input; the message goes back to the model. */
     String execute(Map<String, Object> input);
 
     /**
-     * Builds the API tool definition. Strict mode guarantees the input matches the schema,
+     * The tool in Claude's format. Strict mode guarantees the input matches the schema,
      * so every property is required and no extra properties are allowed.
      */
-    default Tool definition() {
+    default Tool claudeDefinition() {
         return Tool.builder()
                 .name(name())
                 .description(description())
@@ -41,8 +43,8 @@ public interface AgentTool {
                 .build();
     }
 
-    /** The same tool in the function format Ollama (Llama) expects. */
-    default Map<String, Object> llamaDefinition() {
+    /** The same tool in the "function" format Ollama expects. */
+    default Map<String, Object> ollamaDefinition() {
         return Map.of(
                 "type", "function",
                 "function", Map.of(

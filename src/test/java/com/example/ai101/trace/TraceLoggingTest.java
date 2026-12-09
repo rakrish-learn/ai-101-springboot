@@ -1,11 +1,12 @@
 package com.example.ai101.trace;
 
-import com.example.ai101.llama.LlamaChatService;
-import com.example.ai101.llama.LlamaController;
-import com.example.ai101.llama.LlamaToolChatService;
-import com.example.ai101.llama.OllamaClient;
+import com.example.ai101.ollama.OllamaChatService;
+import com.example.ai101.ollama.OllamaController;
+import com.example.ai101.ollama.OllamaToolChatService;
+import com.example.ai101.ollama.OllamaClient;
 import com.example.ai101.tools.CalculatorTool;
 import com.example.ai101.tools.CurrentTimeTool;
+import com.example.ai101.TestStores;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.slf4j.MDC;
@@ -33,11 +34,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(OutputCaptureExtension.class)
 class TraceLoggingTest {
 
-    static com.example.ai101.conversation.ConversationStore<java.util.Map<String, Object>> newStore() {
-        return new com.example.ai101.conversation.InMemoryConversationStore<>(
-                new com.example.ai101.conversation.ConversationLimits(20, java.time.Duration.ofMinutes(30), 1000),
-                m -> "user".equals(m.get("role")), java.time.Clock.systemUTC());
-    }
 
     /** Unit tests run without Spring Boot's logging setup, so turn on DEBUG the way application.properties does. */
     @org.junit.jupiter.api.BeforeEach
@@ -51,7 +47,7 @@ class TraceLoggingTest {
         RestClient.Builder builder = RestClient.builder().baseUrl("http://ollama.test");
         MockRestServiceServer ollama = MockRestServiceServer.bindTo(builder).build();
         OllamaClient client = new OllamaClient(builder.build(), "llama3.1:8b");
-        var service = new LlamaToolChatService(client, List.of(new CalculatorTool(), new CurrentTimeTool()), newStore(), 10);
+        var service = new OllamaToolChatService(client, List.of(new CalculatorTool(), new CurrentTimeTool()), TestStores.ollama(), 10);
 
         ollama.expect(requestTo("http://ollama.test/api/chat")).andRespond(withSuccess("""
                 {"message":{"role":"assistant","content":"",
@@ -81,7 +77,7 @@ class TraceLoggingTest {
 
     @Test
     void eachRequestGetsAnIdAndASummaryLine(CapturedOutput output) throws Exception {
-        LlamaChatService llama = mock(LlamaChatService.class);
+        OllamaChatService llama = mock(OllamaChatService.class);
         String[] idDuringRequest = new String[1];
         when(llama.model()).thenReturn("llama3.1:8b");
         when(llama.ask(anyString(), any())).thenAnswer(inv -> {
@@ -89,7 +85,7 @@ class TraceLoggingTest {
             AiTrace.modelCall();
             return new com.example.ai101.api.ChatAnswer("hi", "c1");
         });
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(new LlamaController(llama, mock(LlamaToolChatService.class), newStore()))
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new OllamaController(llama, mock(OllamaToolChatService.class), TestStores.ollama()))
                 .addFilters(new RequestTraceFilter())
                 .build();
 

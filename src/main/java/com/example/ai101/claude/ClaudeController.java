@@ -9,7 +9,7 @@ import com.example.ai101.api.ChatApi.ConversationView;
 import com.example.ai101.api.ChatApi.ToolChatResponse;
 import com.example.ai101.conversation.ConversationNotFoundException;
 import com.example.ai101.conversation.ConversationStore;
-import com.example.ai101.tools.ToolAnswer;
+import com.example.ai101.api.ToolAnswer;
 import com.example.ai101.trace.AiTrace;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;

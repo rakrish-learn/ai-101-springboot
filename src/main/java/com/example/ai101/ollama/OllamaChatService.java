@@ -1,4 +1,4 @@
-package com.example.ai101.llama;
+package com.example.ai101.ollama;
 
 import com.example.ai101.api.ChatAnswer;
 import com.example.ai101.conversation.Conversation;
@@ -12,12 +12,12 @@ import java.util.Map;
 
 /** Plain chat with a local model: the stored history plus the new question, one Ollama call, no tools. */
 @Service
-public class LlamaChatService {
+public class OllamaChatService {
 
     private final OllamaClient ollama;
     private final ConversationStore<Map<String, Object>> conversations;
 
-    public LlamaChatService(OllamaClient ollama, ConversationStore<Map<String, Object>> conversations) {
+    public OllamaChatService(OllamaClient ollama, ConversationStore<Map<String, Object>> conversations) {
         this.ollama = ollama;
         this.conversations = conversations;
     }
@@ -35,7 +35,7 @@ public class LlamaChatService {
             OllamaClient.OllamaMessage reply = ollama.chat(messages, List.of());
 
             messages.add(reply.toRequest());
-            saveAndLog(conversations, conversation, messages);
+            conversations.save(conversation, messages);
             return new ChatAnswer(reply.content(), conversation.id());
         } finally {
             conversations.release(conversation);
@@ -44,13 +44,5 @@ public class LlamaChatService {
 
     public String model() {
         return ollama.model();
-    }
-
-    static <M> void saveAndLog(ConversationStore<M> store, Conversation<M> conversation, List<M> messages) {
-        int dropped = store.save(conversation, messages);
-        if (dropped > 0) {
-            AiTrace.log.info("conversation {}: dropped {} oldest message(s) to stay within conversation.max-messages",
-                    conversation.id(), dropped);
-        }
     }
 }

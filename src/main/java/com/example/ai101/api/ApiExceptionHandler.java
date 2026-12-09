@@ -12,7 +12,7 @@ import java.util.Map;
  * Errors common to every model: 400 bad input (also a conversation used on the wrong endpoint),
  * 404 unknown conversation, 409 conversation busy, 422 model refused or tool loop gave up.
  * Provider-specific errors are handled next to their provider:
- * claude/ClaudeExceptionHandler and llama/OllamaExceptionHandler.
+ * claude/ClaudeExceptionHandler and ollama/OllamaExceptionHandler.
  */
 @RestControllerAdvice
 public class ApiExceptionHandler {

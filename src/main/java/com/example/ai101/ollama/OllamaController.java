@@ -1,4 +1,4 @@
-package com.example.ai101.llama;
+package com.example.ai101.ollama;
 
 import com.example.ai101.api.ChatAnswer;
 import com.example.ai101.api.ChatApi.ChatRequest;
@@ -7,7 +7,7 @@ import com.example.ai101.api.ChatApi.ConversationView;
 import com.example.ai101.api.ChatApi.ToolChatResponse;
 import com.example.ai101.conversation.ConversationNotFoundException;
 import com.example.ai101.conversation.ConversationStore;
-import com.example.ai101.tools.ToolAnswer;
+import com.example.ai101.api.ToolAnswer;
 import com.example.ai101.trace.AiTrace;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -17,13 +17,13 @@ import java.util.Map;
 /** Local models through Ollama - the default. Paths without a model name also land here. Free per call. */
 @RestController
 @RequestMapping("/api")
-public class LlamaController {
+public class OllamaController {
 
-    private final LlamaChatService chat;
-    private final LlamaToolChatService toolChat;
+    private final OllamaChatService chat;
+    private final OllamaToolChatService toolChat;
     private final ConversationStore<Map<String, Object>> conversations;
 
-    public LlamaController(LlamaChatService chat, LlamaToolChatService toolChat,
+    public OllamaController(OllamaChatService chat, OllamaToolChatService toolChat,
                            ConversationStore<Map<String, Object>> conversations) {
         this.chat = chat;
         this.toolChat = toolChat;

@@ -6,7 +6,7 @@ import java.math.BigDecimal;
 import java.math.MathContext;
 import java.util.Map;
 
-/** Reliable arithmetic so Claude doesn't have to do it in its head. Supports + - * / % ^ and parentheses. */
+/** Exact arithmetic, so the model doesn't have to do it "in its head" (models are unreliable at math). Supports + - * / % ^ and parentheses. */
 @Component
 public class CalculatorTool implements AgentTool {
 

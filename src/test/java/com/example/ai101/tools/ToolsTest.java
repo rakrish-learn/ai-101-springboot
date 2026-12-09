@@ -48,8 +48,27 @@ class ToolsTest {
     }
 
     @Test
+    void toolRunnerTurnsEveryProblemIntoAnErrorResultForTheModel() {
+        ToolRunner runner = new ToolRunner(java.util.List.of(calc, new CurrentTimeTool()));
+
+        ToolCall ok = runner.run("calculate", Map.of("expression", "6 * 7"));
+        assertEquals("42", ok.output());
+        assertFalse(ok.error());
+
+        ToolCall badInput = runner.run("calculate", Map.of("expression", "1 / 0"));
+        assertTrue(badInput.error());
+
+        ToolCall unknown = runner.run("launch_rocket", Map.of());
+        assertEquals("Unknown tool: launch_rocket", unknown.output());
+        assertTrue(unknown.error());
+
+        ToolCall noInput = runner.run("calculate", null);   // models sometimes send no arguments
+        assertTrue(noInput.error());
+    }
+
+    @Test
     void definitionsAreStrict() {
-        var def = calc.definition();
+        var def = calc.claudeDefinition();
         assertEquals("calculate", def.name());
         assertTrue(def.strict().orElse(false));
     }

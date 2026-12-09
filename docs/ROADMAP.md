@@ -35,7 +35,7 @@ are in [concepts.md](concepts.md).
 | 2 | **Prompt engineering** | System prompts, prompt templates, temperature, few-shot examples, chain-of-thought ("think step by step") | ⏭ |
 | 3 | **Structured output** | Getting reliable JSON back: schemas, validation, retries | ⬜ |
 | 4 | **LLM fundamentals review** | Hands-on: tokens and token counts, next-token prediction and hallucination, temperature experiments, context window limits, parameters and quantization, model licenses | ⬜ |
-| 5 | **Multiple models** | The OpenAI-compatible API as a common interface. Trying many open models locally (e.g. Qwen, Gemma, Mistral, Phi, gpt-oss, small DeepSeek) with a model catalog and side-by-side comparison. Reasoning ("thinking") models. Optional paid hosted models (e.g. Kimi, full DeepSeek). Renames the `Llama*` classes to `Ollama*`, since they serve any local model. | ⬜ |
+| 5 | **Multiple models** | The OpenAI-compatible API as a common interface. Trying many open models locally (e.g. Qwen, Gemma, Mistral, Phi, gpt-oss, small DeepSeek) with a model catalog and side-by-side comparison. Reasoning ("thinking") models. Optional paid hosted models (e.g. Kimi, full DeepSeek). Adds URLs that don't name a model (e.g. `/api/local/...`), since `/api/llama/...` serves any local model. | ⬜ |
 | 6 | **Multimodal** | Vision models: describe a photo, read a receipt (local) | ⬜ |
 
 ### Phase 2: Knowledge
