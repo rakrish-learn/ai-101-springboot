@@ -82,7 +82,7 @@ public class ClaudeChatService {
      */
     static void rejectSamplingOptions(ModelOptions options) {
         if (options != null) {
-            throw new IllegalArgumentException("'options' (temperature, top_p, seed) work on the local models "
+            throw new IllegalArgumentException("'options' (temperature, top_p, seed, num_ctx) work on the local models "
                     + "only: current Claude models no longer accept sampling settings. Leave out 'options' for "
                     + "Claude, or try them on /api/chat.");
         }

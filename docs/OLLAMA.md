@@ -64,6 +64,7 @@ it and change that line; see "Trying other models" below.
 | `ollama run <model>` | Chat with a model in the terminal, without the app (`/bye` to exit) |
 | `ollama show <model>` | Model details: size, context length, capabilities (e.g. tools) |
 | `ollama show <model> --template` | The chat template: how Ollama turns messages, system prompt and tools into the text the model reads |
+| `ollama show <model> --license` | The model's license: what you may do with it |
 | `ollama --version` | Installed version |
 | `brew upgrade ollama` | Update Ollama itself, then restart the server |
 
@@ -75,6 +76,10 @@ it and change that line; see "Trying other models" below.
 - **Where models are stored:** `~/.ollama/models`. Check their size with `du -sh ~/.ollama/models`.
 - **Memory needed:** roughly the model's file size, plus some extra for the conversation. A model about
   as large as your free memory will be slow or fail to load.
+- **Context window:** Ollama gives each model a context window (`CONTEXT` in `ollama ps`; 32768 here),
+  usually smaller than the model's maximum. A longer input is cut from the start without any error.
+  Requests can set their own with `options.num_ctx`. A bigger window needs more memory: `llama3.1:8b`
+  is a 4.9 GB file but used 9.2 GB loaded with a 32768-token window.
 - **Everything stays on your machine.** No account is needed, and prompts aren't sent anywhere.
 - **Raw API:** the app calls `POST /api/chat`. You can call it yourself:
   ```sh

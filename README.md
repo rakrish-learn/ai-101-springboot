@@ -38,6 +38,9 @@ The model is chosen by the URL path:
 | `GET /api/extract` | - | - | free (lists the tasks and schemas) |
 | `POST /api/extract/{task}` | Llama | no | free |
 | `POST /api/claude/extract/{task}` | Claude | no | **paid** (1 to 3 calls) |
+| `POST /api/lab/tokens` | Llama (+ Claude's token counter) | - | free |
+| `POST /api/lab/next-tokens`, `/temperature`, `/context` | Llama | no | free |
+| `GET /api/lab/model` | Llama | - | free |
 
 Request body: `{"message": "...", "conversationId": "...", "system": "...", "options": {...}}`. Only
 `message` is required. `conversationId` continues a conversation (see
@@ -177,6 +180,7 @@ curl -s localhost:8080/api/chat -H 'Content-Type: application/json' \
 | `temperature` | 0 to 2 | 0 = always the most likely word: focused and repeatable. Higher = more varied, and more likely to go wrong. |
 | `top_p` | above 0, up to 1 | Only the most likely words, up to this total probability, are candidates. Usually change this *or* temperature. |
 | `seed` | any number | Same seed + same prompt + same settings = the same answer |
+| `num_ctx` | 256 or more | The context window in tokens: the most the model reads. Not a sampling setting, but sent the same way. A longer input is cut silently (see the [lab](#llm-fundamentals-lab)). |
 
 All are optional. With `temperature: 0` and `seed: 42`, the request above gave "Brewed Awakening Co."
 twice in a row. A value out of range returns **400**.
@@ -276,6 +280,66 @@ and restart. Give every object `"additionalProperties": false` and list every fi
 `null` for "not stated"): Claude requires the first, and both make answers predictable. A test checks
 the first.
 
+## LLM fundamentals lab
+
+Small experiments that make the inside of a model visible, all on the local model (free). Each
+response explains what it shows. The ideas behind them are in
+[docs/concepts.md](docs/concepts.md#4-llm-fundamentals), and summed up in the
+[takeaways](docs/takeaways/04-llm-fundamentals.md).
+
+| Endpoint | Shows | Body |
+|---|---|---|
+| `POST /api/lab/tokens` | How many tokens a text is, for Llama and Claude | `{"text": "...", "claude": true}` |
+| `POST /api/lab/next-tokens` | Every token the model writes, with its top candidates and their probabilities | `{"prompt": "...", "top": 5, "maxTokens": 30, "options": {...}}` |
+| `POST /api/lab/temperature` | The same prompt several times at several temperatures | `{"prompt": "...", "runs": 5, "temperatures": [0, 0.7, 1.5]}` |
+| `POST /api/lab/context` | A secret at the start of a long text: is it still seen? | `{"fillerNotes": 300, "numCtx": 2048}` |
+| `GET /api/lab/model` | Parameters, quantization, context length, speed on this machine | - |
+
+Only the first field of each body is required (`context` needs none).
+
+**How long they take.** On an M4 Pro, the whole lab runs in well under a minute. Three things set the
+time of a model call:
+
+1. **Writing the answer**, one token at a time: each token is a pass through all 8 billion parameters
+   (about 49 tokens/s here). A coffee shop name (7 tokens) takes 0.15 s; a sentence (22 tokens) 0.5 s.
+2. **Reading the prompt**, much faster because it's processed all at once, but a long prompt still
+   adds up.
+3. **Loading the model**, on the first call after a pause, and whenever `num_ctx` changes (Ollama
+   reloads it with a different amount of memory reserved for context).
+
+So the **temperature** requests (12 to 15 short calls, one after another) took 2.5 s and 6 s, and the
+**context** requests (a 4,300-token prompt plus a reload) 5 to 15 s; they're marked in Postman and
+`api.http`. A GPU (such as Apple Silicon's) does the many multiplications in parallel; without one,
+expect everything to be roughly 10 to 20 times slower. Results from real runs on an M4
+Pro with `llama3.1:8b`:
+
+- **Tokens aren't words.** "The quick brown fox jumps over the lazy dog." is 9 words, 10 Llama
+  tokens and 18 Claude tokens. Code and other languages split into more tokens per character: 11
+  characters of Japanese and emoji were 7 Llama and 17 Claude tokens. Each model family has its own
+  tokenizer, and paid APIs bill per token.
+
+  Only the token counts come from the models (Ollama's `prompt_eval_count`, Anthropic's
+  `input_tokens`). `characters`, `words` and `charactersPerToken` are counted by the app, in Java, for
+  comparison: characters as Unicode code points (so 🙂 is 1, not Java's 2), words as text between
+  spaces. "Words" is only rough: `def add(a, b):` counts as 3, and Japanese, written without spaces,
+  counts as one word however long it is.
+- **The model picks one token at a time.** For "The capital of France is", the first token's
+  candidates were "The" 55%, "..." 23%, "Paris" 22%: three ways to start the same answer.
+- **Hallucination is a likely-sounding guess.** Asked when Hebden Bridge's first public library
+  opened, the first token was "I" 20%, "Unfortunately" 19%, "The" 13%, "185" 8%. At temperature 0 the
+  model refused all 6 times; at temperature 1.0 it refused 3 times and gave **1858, 1896 and 1849** the
+  other 3, each stated confidently.
+- **Temperature changes the variety.** "Invent a name for a coffee shop" gave 1 distinct answer in 5 at
+  temperature 0 and at 0.7, and 3 at 1.5.
+- **A too-small context window cuts silently.** With a 4,283-token text and `numCtx` 2048, the model
+  read only 1,026 tokens, lost the secret at the start, and still answered ("1"). With 8192 it found it.
+- **The model file.** 8,030,261,312 parameters, Q4_K_M quantization: about 4.9 bits per parameter, so
+  4.92 GB instead of about 16 GB. It read the prompt at about 180 tokens/s and wrote at about 49.
+
+**Claude's token count** uses Anthropic's `count_tokens` endpoint, which is **free** (no model runs;
+it has its own per-minute limit) but needs an API key. Without one, the response still has the Llama
+count, and `claude.error` says why Claude wasn't counted. Send `"claude": false` to skip it.
+
 ## Seeing what's sent to the model
 
 Every call to a model is logged to the console (the IDE's Run window), step by step. One
@@ -335,7 +399,7 @@ Collection Runner shows pass/fail.
 
 | File | Contents | Cost |
 |---|---|---|
-| `ai-101-springboot.postman_collection.json` | Llama endpoints, conversations, system prompts, options, prompt templates, structured output, and the error checks | free |
+| `ai-101-springboot.postman_collection.json` | Llama endpoints, conversations, system prompts, options, prompt templates, structured output, the fundamentals lab, and the error checks | free (the lab's token requests also make a free Claude token count, if an API key is set) |
 | `ai-101-springboot-claude-PAID.postman_collection.json` | Claude endpoints | **paid**, every request is billed (except the ones marked free) |
 
 The Claude requests are in their own collection, so running the free one can never call Claude.
@@ -363,6 +427,7 @@ com.example.ai101
 ├── trace/          model traffic logging, request ids                      (shared)
 ├── prompts/        prompt templates and /api/prompts                     (local models)
 ├── extract/        structured output: tasks, validation, the retry loop  (shared)
+├── lab/            LLM fundamentals experiments: /api/lab               (local models)
 ├── ollama/         local models through Ollama (the default, free)
 └── claude/         Claude through the Anthropic SDK (only on /api/claude, paid)
 ```
@@ -387,13 +452,13 @@ The Claude path is the same shape: `ClaudeController` → `ClaudeToolChatService
 |---|---|
 | `Ai101Application` | Spring Boot entry point |
 | `api/ChatApi` | HTTP request/response records, shared by both providers |
-| `api/ModelOptions` | Sampling settings (temperature, top_p, seed) for local models |
+| `api/ModelOptions` | Sampling settings (temperature, top_p, seed) and the context window (num_ctx) for local models |
 | `api/ChatAnswer`, `api/ToolAnswer` | What the chat services return to the controllers |
 | `api/ApiExceptionHandler` | Common errors: 400, 404, 409, 422 |
 | `ollama/OllamaController` | `/api/chat`, `/api/tools/chat`, `/api/llama/...` (the URLs keep "llama", the default model) |
 | `ollama/OllamaChatService` | Plain chat: one call, no tools |
 | `ollama/OllamaToolChatService` | Tool-use loop |
-| `ollama/OllamaClient`, `ollama/OllamaConfig` | HTTP client for Ollama's `/api/chat` (no SDK needed), conversation store |
+| `ollama/OllamaClient`, `ollama/OllamaConfig` | HTTP client for Ollama's API (no SDK needed): chat, plus token counting and model details for the lab; conversation store |
 | `ollama/OllamaExceptionHandler` | Ollama errors: 503 not running, 502 model missing |
 | `claude/ClaudeController` | `/api/claude/...` |
 | `claude/ClaudeChatService` | Plain chat: one call, no tools |
@@ -411,6 +476,8 @@ The Claude path is the same shape: `ClaudeController` → `ClaudeToolChatService
 | `extract/ExtractController` | `GET /api/extract`: the tasks and their schemas |
 | `ollama/OllamaStructuredModel`, `ollama/OllamaExtractController` | Ollama's `format` field; `POST /api/extract/{task}` |
 | `claude/ClaudeStructuredModel`, `claude/ClaudeExtractController` | Claude's structured outputs; `POST /api/claude/extract/{task}` |
+| `lab/Lab`, `lab/LabController`, `lab/LabApi` | The fundamentals experiments: tokens, next-token probabilities, temperature, context window, model file |
+| `claude/ClaudeTokenCounter` | Claude's free `count_tokens` endpoint, minus the message framing |
 | `tools/AgentTool` | Interface every tool implements |
 | `tools/ToolRunner` | Runs a requested tool; any problem becomes an error result for the model |
 | `tools/CalculatorTool`, `tools/CurrentTimeTool` | The built-in tools |

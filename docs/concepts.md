@@ -11,8 +11,8 @@ later levels.
 | 1 | [Conversation memory](#1-conversation-memory) | built |
 | 2 | [Prompt engineering](#2-prompt-engineering) | built |
 | 3 | [Structured output](#3-structured-output) | built |
-| 4 | LLM fundamentals review | next |
-| 5 | Multiple models, OpenAI-compatible API | |
+| 4 | [LLM fundamentals](#4-llm-fundamentals) | built |
+| 5 | Multiple models, OpenAI-compatible API | next |
 | 6 | Multimodal (vision) | |
 | 7 | RAG | |
 | 8 | Guardrails | |
@@ -301,3 +301,235 @@ def extract(text: str, attempts: int = 3) -> Review:
 
 With Claude, the Anthropic SDK does it in one call: `client.messages.parse(..., output_format=Review)`
 returns a validated `Review`. The *Instructor* library adds the retry loop for many providers.
+
+---
+
+## 4. LLM fundamentals
+
+**Revising?** Start with the one-page [takeaways](takeaways/04-llm-fundamentals.md).
+
+**What it is.** What a model actually is and does, seen through experiments rather than read about:
+`/api/lab/...` (see the [README](../README.md#llm-fundamentals-lab)). All numbers below are from real
+runs of `llama3.1:8b` on an M4 Pro.
+
+### Tokens
+
+A model doesn't read letters or words: a **tokenizer** first splits text into **tokens**, common pieces
+of text from a fixed vocabulary (128,256 of them for Llama 3.1). Common words are one token; rare words,
+code, other languages and emoji take several.
+
+| Text | Characters | Llama tokens | Claude tokens |
+|---|---|---|---|
+| The quick brown fox jumps over the lazy dog. | 44 | 10 | 18 |
+| `def add(a, b):` + newline + `    return a + b` | 31 | 11 | 13 |
+| こんにちは世界 🙂🙂🙂 | 11 | 7 | 17 |
+
+The token counts come from the models. The characters (and the `words` and `charactersPerToken` in
+the lab's response) are counted by the app, for comparison:
+
+- **Characters** are Unicode *code points*: `text.codePointCount(...)`, not `text.length()`. Java
+  stores text as UTF-16, where an emoji like 🙂 is 2 `char`s; as a code point it's 1. Some emoji are
+  still several code points: 👍🏽 (thumb + skin tone) is 2, a family emoji joined with invisible
+  joiners can be 5 or more.
+- **Words** are pieces of text between spaces (`split("\\s+")`). Fine for English, rough for code
+  (`def add(a, b):` is 3 "words"), and wrong for languages written without spaces: こんにちは世界 is
+  one "word". That's part of why models use tokens: a tokenizer splits any text, in any language,
+  into pieces from its vocabulary, with no need for spaces.
+
+- **Every model family has its own tokenizer**, so the same text is a different number of tokens.
+  Compare costs and limits in tokens *of that model*.
+- **Tokens are the unit of everything:** context limits, speed (tokens per second) and price (per
+  million tokens, with output costing more than input). In step 1's logs, "tokens in" grew every turn
+  because the whole history is resent.
+- **Counting.** Ollama has no tokenize endpoint, so the lab sends the text with `raw: true` (no chat
+  template) and reads `prompt_eval_count`, minus 1 for the hidden start-of-text token. Anthropic has a
+  free `count_tokens` endpoint; it counts a whole message, so the lab subtracts the framing (about 8
+  tokens, measured with a one-token message). Never estimate Claude tokens with another model's
+  tokenizer (such as OpenAI's `tiktoken`): the counts differ a lot.
+
+### Next-token prediction and hallucination
+
+A language model does one thing: given the tokens so far, give a **probability for every token** in its
+vocabulary to come next. The app (or Ollama) picks one, appends it, and asks again, until an
+end-of-text token. That's all "writing" is. Ollama's `logprobs` show those probabilities:
+
+```
+"Complete the sentence: The capital of France is"
+  first token:  "The" 55%  "..." 23%  "Paris" 22%      → wrote "The capital of France is Paris."
+```
+
+**Hallucination** comes from the same mechanism. The model has no list of facts to check; it continues
+with what *sounds* likely. Asked when Hebden Bridge's first public library opened:
+
+```
+  first token:  "I" 20%  "Unfortunately" 19%  "The" 13%  "185" 8%
+```
+
+At temperature 0 the most likely token always wins, so it refused 6 times out of 6. At temperature 1.0
+it refused 3 times and answered the other 3 with **1858, 1896 and 1849**, each in a confident sentence.
+The 8% for "185" was the start of an invented year.
+
+- **Low probabilities are a warning sign,** but not proof: a model can be confidently wrong, and an
+  unsure token can be harmless wording ("unable" vs "not").
+- Invented names (a "Nobel Prize in Underwater Chess", a novel that doesn't exist) were refused every
+  time: hallucinations come more from **real but obscure** facts, where the model half-knows the topic.
+- **Defences:** give the model the facts (RAG, step 7), allow and ask for "I don't know", keep
+  temperature low for facts, and measure (evaluation, step 9).
+
+### Temperature
+
+The probabilities are turned into a choice by **sampling**. Temperature reshapes them first: 0 always
+takes the top token; below 1 sharpens the differences; above 1 flattens them, so unlikely tokens win
+more often. `top_p` instead keeps only the top tokens up to that total probability.
+
+| Prompt | Temperature 0 | 0.7 | 1.5 |
+|---|---|---|---|
+| "Invent a name for a coffee shop", 5 runs | 1 distinct | 1 distinct | 3 distinct |
+
+Even at 1.5, all five were variations of "Brewed Awakening": when one answer is far more likely than
+the rest, temperature changes little. For the library question, 1.0 already changed the *facts*. Use
+low temperatures for facts and data, higher ones for variety.
+
+### Context window
+
+The **context window** is the most tokens a model reads at once: system prompt, history, documents, tool
+results and the question together, plus its answer. Llama 3.1 was trained for 131,072 tokens; Ollama
+uses a smaller window unless told otherwise (`options.num_ctx`; on this machine the default was 32,768).
+
+**What counts.** The window is one shared space for everything the model reads *and* writes in one call:
+
+```
+┌───────────────────────────── num_ctx tokens ─────────────────────────────┐
+│ template │ system prompt │ tools │ history │ new message │ answer being written → │
+└──────────────────────────────────────────────────────────────────────────┘
+          input: prompt_eval_count                              output: eval_count
+```
+
+- Only what reaches the model counts, not the app's own request fields (such as the lab's
+  `fillerNotes` and `numCtx`).
+- **The chat template** adds marker tokens around every message. A single user message with Llama 3.1
+  becomes:
+  ```
+  <|begin_of_text|><|start_header_id|>user<|end_header_id|>⏎⏎ ...the text... <|eot_id|>
+  <|start_header_id|>assistant<|end_header_id|>⏎⏎
+  ```
+  That's 5 tokens before the text and 5 after; the last ones say "the assistant writes now".
+- **The system prompt, tool definitions and all history** are resent, and take space, on every call.
+- **The answer** takes space in the same window: to pick each next token, the model reads everything
+  so far, including its own answer.
+
+In Ollama's response, `prompt_eval_count` is the input tokens actually read (after any cut),
+`eval_count` the tokens written, and `prompt_eval_cached_count` the input tokens reused from the
+previous call (same beginning, so no need to read them again).
+
+**The experiment.** The lab puts a secret at the start of a 4,283-token text (secret, 300 filler notes
+such as "Note 17: On day 17, the river was calm.", then the question), and compares the text's own
+token count with what the model read:
+
+| `numCtx` | Tokens read | Reply (the secret was 4417) | Secret found |
+|---|---|---|---|
+| 8192 | 4,293 = 4,283 + 10 template tokens | "4417" | yes |
+| 4096 | 2,050 = 2,048 + 2 | "158" | no |
+| 2048 | 1,026 = 1,024 + 2 | "1" | no |
+| 1024 | 514 = 512 + 2 | "266" | no |
+
+**How Ollama cuts.** When the input doesn't fit, Ollama keeps the first 2 tokens and the **last half of
+the window**, and drops everything in between. The other half stays free for the answer. (The "half
+plus 2" is measured, as in the table; the 2 kept tokens are most likely the template's opening markers,
+which Ollama keeps so the model still sees a well-formed start.) With 2048:
+
+```
+kept: [2 start tokens]   dropped: secret + notes 1 to about 230   kept: [last 1,024 tokens: notes ~230-300 + question]
+```
+
+The question survived because it was at the end; the secret at the start didn't. And the wrong replies
+"158" and "266" are note numbers from the part the model *could* see: asked for a code it never saw,
+it confidently picked a number that was there.
+
+- **Nothing warns you.** Ollama silently dropped the start of the input and the model answered anyway.
+  Paid APIs return an error instead (Claude's window is 1M tokens on current models), and every token
+  in the window is billed on every call. Either way, the app must manage what goes in: that's why step 1
+  limits the history (without it, a long chat would silently lose its oldest messages, such as where
+  you told it your name), and why RAG (step 7) sends only the relevant parts.
+- **Where things go matters.** A cut drops the start, after the first few tokens; the end, with the
+  question, survives. Keep inputs small rather than relying on that.
+- **A bigger window costs memory.** The model file is 4.9 GB, but loaded with a 32,768-token window it
+  took 9.2 GB (`ollama ps`): space is reserved for every token of context.
+- **Long isn't the same as understood.** Even when everything fits, details in the middle of a long
+  input are found less reliably than those at the start or end.
+
+### Parameters and quantization
+
+A model is a large set of numbers, its **parameters** (or *weights*), learned in training. Every token
+passes through all of them. From `GET /api/lab/model` (Ollama's `/api/show`):
+
+| | `llama3.1:8b` |
+|---|---|
+| Parameters | 8,030,261,312 ("8B") |
+| Layers | 32, each 4,096 numbers wide |
+| Vocabulary | 128,256 tokens |
+| Quantization | Q4_K_M: about 4.9 bits per parameter |
+| File size | 4.92 GB (about 16 GB at 16 bits) |
+| Speed here | reads about 180 tokens/s, writes about 49 tokens/s |
+
+- **Quantization** stores each parameter with fewer bits: 16 bits → about 4.5 to 5. The file is about
+  3× smaller and faster, and a little less accurate. That's how an 8B model runs on a laptop.
+- **Bigger models** know more and reason better, but need more memory and are slower. Rough guide for
+  memory: parameters × bits ÷ 8, plus the context. Step 5 compares sizes.
+- **Reading is faster than writing.** The prompt is processed in parallel; the answer is written one
+  token at a time, each needing a pass through all 8 billion parameters. That's also why output tokens
+  cost more than input tokens on paid APIs.
+
+### Model licenses
+
+"Open" models are free to download, but each has a license that says how it may be used. Read it with
+`ollama show <model> --license`.
+
+**Llama 3.1 Community License** (checked against the text Ollama shows):
+- Use, change and build products with it, including commercially.
+- If you **distribute** the model or a product containing it: include the license, show "Built with
+  Llama", and keep the attribution notice. A model trained or fine-tuned with Llama (or its outputs)
+  must have a name starting with "Llama".
+- Follow Meta's Acceptable Use Policy.
+- Services with more than 700 million monthly active users (as of the release date) need a separate
+  license from Meta.
+
+**Other families** use different licenses, and they can differ between versions and sizes of the same
+family:
+- Some use standard open-source licenses such as **Apache 2.0** or **MIT**: use, change and
+  redistribute freely, keeping the copyright and license notices.
+- Others, like Llama and Gemma, have their **own terms** with use policies.
+
+Check the specific model's license before building on it.
+
+**For this project:** the repo contains no model files. Ollama downloads them to each machine, so the
+repo distributes nothing of Llama. An app *shipped* with a model inside, or a fine-tuned model shared
+with others, would have to meet the license's distribution terms.
+
+### In Python
+
+```python
+import httpx, math
+
+def ollama(path, **body):
+    return httpx.post(f"http://localhost:11434{path}", json=body, timeout=300).json()
+
+# Tokens: raw text, one output token, read the count (minus the start token)
+n = ollama("/api/generate", model="llama3.1:8b", prompt="Hello world", raw=True,
+           stream=False, options={"num_predict": 1})["prompt_eval_count"] - 1
+
+# Next-token probabilities
+r = ollama("/api/chat", model="llama3.1:8b", stream=False, logprobs=True, top_logprobs=5,
+           messages=[{"role": "user", "content": "The capital of France is"}],
+           options={"temperature": 0, "num_predict": 10})
+for step in r["logprobs"]:
+    print([(c["token"], round(math.exp(c["logprob"]) * 100, 1)) for c in step["top_logprobs"]])
+
+# Claude: free token count (pip install anthropic)
+from anthropic import Anthropic
+print(Anthropic().messages.count_tokens(model="claude-haiku-5-5",
+      messages=[{"role": "user", "content": "Hello world"}]).input_tokens)
+```
+
+Hugging Face's `transformers` library shows the same things directly, without Ollama: the tokenizer
+(`AutoTokenizer`), and the model's output scores for every vocabulary token.

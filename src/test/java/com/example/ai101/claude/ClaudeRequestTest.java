@@ -50,7 +50,7 @@ class ClaudeRequestTest {
     void samplingOptionsAreRefusedBeforeAnyPaidCall() {
         var chat = new ClaudeChatService(client, TestStores.claude(), "claude-haiku-5-5", 100);
         var tools = new ClaudeToolChatService(client, List.of(), TestStores.claude(), "claude-haiku-5-5", 100, 3);
-        var request = new ChatRequest("Hi", null, null, new ModelOptions(0.5, null, null));
+        var request = new ChatRequest("Hi", null, null, new ModelOptions(0.5, null, null, null));
 
         var e = assertThrows(IllegalArgumentException.class, () -> chat.ask(request));
         assertTrue(e.getMessage().contains("local models only"));

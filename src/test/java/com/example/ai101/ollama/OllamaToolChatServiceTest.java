@@ -210,7 +210,7 @@ class OllamaToolChatServiceTest {
                         {"message":{"role":"assistant","content":"Hello!"}}
                         """, MediaType.APPLICATION_JSON));
 
-        plainService.ask(new ChatRequest("Hi", null, null, new com.example.ai101.api.ModelOptions(0.0, null, 42)));
+        plainService.ask(new ChatRequest("Hi", null, null, new com.example.ai101.api.ModelOptions(0.0, null, 42, null)));
         ollama.verify();
     }
 
@@ -227,8 +227,8 @@ class OllamaToolChatServiceTest {
 
     @Test
     void outOfRangeOptionsAreRejected() {
-        assertThrows(IllegalArgumentException.class, () -> new com.example.ai101.api.ModelOptions(3.0, null, null));
-        assertThrows(IllegalArgumentException.class, () -> new com.example.ai101.api.ModelOptions(null, 0.0, null));
+        assertThrows(IllegalArgumentException.class, () -> new com.example.ai101.api.ModelOptions(3.0, null, null, null));
+        assertThrows(IllegalArgumentException.class, () -> new com.example.ai101.api.ModelOptions(null, 0.0, null, null));
     }
 
     private static RestClient builderFor(java.util.function.Consumer<MockRestServiceServer> expectations) {

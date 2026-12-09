@@ -273,6 +273,94 @@ Content-Type: application/json
   "mode": "yaml"
 }
 
+### ---------- LLM fundamentals lab (free) ----------
+
+### Tokens: how the model splits text (Llama, plus Claude's free count if an API key is set)
+POST http://localhost:8080/api/lab/tokens
+Content-Type: application/json
+
+{
+  "text": "The quick brown fox jumps over the lazy dog."
+}
+
+### Tokens of code - compare characters per token
+POST http://localhost:8080/api/lab/tokens
+Content-Type: application/json
+
+{
+  "text": "def add(a, b):\n    return a + b"
+}
+
+### Tokens of Japanese and emoji, Llama only
+POST http://localhost:8080/api/lab/tokens
+Content-Type: application/json
+
+{
+  "text": "こんにちは世界 🙂🙂🙂",
+  "claude": false
+}
+
+### Next tokens: the model's candidates for every word it writes
+POST http://localhost:8080/api/lab/next-tokens
+Content-Type: application/json
+
+{
+  "prompt": "Complete the sentence: The capital of France is"
+}
+
+### Next tokens for an obscure fact - the first token was nearly a (made-up) year
+POST http://localhost:8080/api/lab/next-tokens
+Content-Type: application/json
+
+{
+  "prompt": "In what year was the first public library opened in Hebden Bridge, England? Answer with the year and one sentence.",
+  "maxTokens": 50
+}
+
+### Temperature: 5 answers each at 0, 0.7 and 1.5
+# 15 model calls, one after another: a few seconds with a GPU, a minute or more without one.
+POST http://localhost:8080/api/lab/temperature
+Content-Type: application/json
+
+{
+  "prompt": "Invent a name for a coffee shop. Reply with the name only."
+}
+
+### Temperature and hallucination: the obscure fact 6 times at 0 and at 1.0 - watch for invented years
+# 12 model calls, one after another: a few seconds with a GPU, a minute or more without one.
+POST http://localhost:8080/api/lab/temperature
+Content-Type: application/json
+
+{
+  "prompt": "In what year was the first public library opened in Hebden Bridge, England? Answer with the year and one sentence.",
+  "runs": 6,
+  "temperatures": [0, 1.0],
+  "maxTokens": 50
+}
+
+### Context window big enough - the secret is found
+# Long prompt (~4,300 tokens), and a new num_ctx reloads the model: ~5-15 s.
+POST http://localhost:8080/api/lab/context
+Content-Type: application/json
+
+{
+  "fillerNotes": 300,
+  "numCtx": 8192
+}
+
+### Context window too small - the start (with the secret) is silently cut
+# Long prompt, and a new num_ctx reloads the model: ~5-15 s.
+POST http://localhost:8080/api/lab/context
+Content-Type: application/json
+
+{
+  "fillerNotes": 300,
+  "numCtx": 2048
+}
+
+### The model file: parameters, quantization, context length, speed on this machine
+GET http://localhost:8080/api/lab/model
+
 ### ---------- Claude (PAID - every request is billed) ----------
 
 ### Chat - Claude

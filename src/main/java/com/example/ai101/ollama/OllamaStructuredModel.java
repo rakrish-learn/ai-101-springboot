@@ -42,7 +42,7 @@ public class OllamaStructuredModel implements StructuredModel {
             case SCHEMA -> JSON.convertValue(schema, Map.class);
         };
         // Extraction wants the same facts every time, not creativity: temperature 0 unless the request says otherwise.
-        ModelOptions sampling = options != null ? options : new ModelOptions(0.0, null, null);
+        ModelOptions sampling = options != null ? options : new ModelOptions(0.0, null, null, null);
         return ollama.chat(system, messages, List.of(), sampling, format).content();
     }
 }

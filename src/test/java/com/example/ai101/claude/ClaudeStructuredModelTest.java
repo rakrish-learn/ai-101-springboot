@@ -72,7 +72,7 @@ class ClaudeStructuredModelTest {
         assertThrows(IllegalArgumentException.class,
                 () -> extractor.extract(claude, "review", new ExtractRequest("text", "json", null)));
         assertThrows(IllegalArgumentException.class,
-                () -> extractor.extract(claude, "review", new ExtractRequest("text", null, new ModelOptions(0.0, null, null))));
+                () -> extractor.extract(claude, "review", new ExtractRequest("text", null, new ModelOptions(0.0, null, null, null))));
         verifyNoInteractions(messages);
     }
 }
