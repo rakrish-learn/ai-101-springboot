@@ -1,0 +1,8 @@
+# Meeting: title, date, time, attendees, location. Relative dates ("next Tuesday") need today's date,
+# which the app adds to the prompt, because the model can't know it.
+Today is {{today}}.
+Extract the meeting from the text below. Turn relative dates such as "tomorrow" or "next Tuesday" into
+a calendar date.
+
+Text:
+{{text}}

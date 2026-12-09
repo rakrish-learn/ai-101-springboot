@@ -81,6 +81,15 @@ public class OllamaClient {
      */
     public OllamaMessage chat(String system, List<Map<String, Object>> messages, List<Map<String, Object>> tools,
                               ModelOptions options) {
+        return chat(system, messages, tools, options, null);
+    }
+
+    /**
+     * The same, with a {@code format} for structured output: "json" (any JSON) or a JSON Schema (that shape).
+     * null for normal text.
+     */
+    public OllamaMessage chat(String system, List<Map<String, Object>> messages, List<Map<String, Object>> tools,
+                              ModelOptions options, Object format) {
         List<Map<String, Object>> sent = new ArrayList<>();
         if (system != null && !system.isBlank()) {
             sent.add(Map.of("role", "system", "content", system));
@@ -98,12 +107,16 @@ public class OllamaClient {
         if (!sampling.isEmpty()) {
             body.put("options", sampling);
         }
+        if (format != null) {
+            body.put("format", format);
+        }
 
         AiTrace.modelCall();
-        AiTrace.log.info("→ ollama {}: {} message(s){}{}{}", model, messages.size(),
+        AiTrace.log.info("→ ollama {}: {} message(s){}{}{}{}", model, messages.size(),
                 sent.size() > messages.size() ? " + system prompt " + AiTrace.preview(system) : "",
                 tools.isEmpty() ? "" : ", tools " + toolNames(tools),
-                sampling.isEmpty() ? "" : ", options " + sampling);
+                sampling.isEmpty() ? "" : ", options " + sampling,
+                format == null ? "" : ", format " + (format instanceof String f ? f : "JSON Schema"));
         AiTrace.debugJson("ollama request JSON:", () -> JSON.writeValueAsString(body));
 
         long start = System.nanoTime();

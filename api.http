@@ -184,6 +184,54 @@ Content-Type: application/json
   "values": { "topic": "JVMs" }
 }
 
+### ---------- Structured output (free) ----------
+
+### List the extraction tasks and their JSON Schemas
+GET http://localhost:8080/api/extract
+
+### Review -> JSON, schema mode (the shape is enforced; values are still validated)
+POST http://localhost:8080/api/extract/review
+Content-Type: application/json
+
+{
+  "text": "The screen is gorgeous and the speakers are loud, but it gets hot when I play games and the battery lasts only three hours.",
+  "mode": "schema"
+}
+
+### Same review, json mode (any valid JSON) - compare the attempts
+POST http://localhost:8080/api/extract/review
+Content-Type: application/json
+
+{
+  "text": "The screen is gorgeous and the speakers are loud, but it gets hot when I play games and the battery lasts only three hours.",
+  "mode": "json"
+}
+
+### Same review, prompt mode (only asked for) - may need retries, or give 422
+POST http://localhost:8080/api/extract/review
+Content-Type: application/json
+
+{
+  "text": "The screen is gorgeous and the speakers are loud, but it gets hot when I play games and the battery lasts only three hours.",
+  "mode": "prompt"
+}
+
+### Contact with missing details - they should be null, not invented
+POST http://localhost:8080/api/extract/contact
+Content-Type: application/json
+
+{
+  "text": "Had a great chat with Sam Lee from Acme today. Call him back on 555-0134."
+}
+
+### Meeting with a relative date - the app adds today's date to the prompt
+POST http://localhost:8080/api/extract/meeting
+Content-Type: application/json
+
+{
+  "text": "Let's do lunch with Sam and Alex next Tuesday at 1pm at Luigi's."
+}
+
 ### ---------- Claude (PAID - every request is billed) ----------
 
 ### Chat - Claude
@@ -218,4 +266,13 @@ Content-Type: application/json
 {
   "message": "Hi",
   "options": { "temperature": 0.5 }
+}
+
+### Claude structured output (PAID: 1 to 3 calls, about $0.0002 each on Haiku)
+POST http://localhost:8080/api/claude/extract/review
+Content-Type: application/json
+
+{
+  "text": "The screen is gorgeous and the speakers are loud, but it gets hot when I play games and the battery lasts only three hours.",
+  "mode": "schema"
 }

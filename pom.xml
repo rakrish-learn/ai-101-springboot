@@ -20,6 +20,7 @@
     <properties>
         <java.version>21</java.version>
         <anthropic.version>3.18.0</anthropic.version>
+        <json-schema-validator.version>3.0.9</json-schema-validator.version>
     </properties>
 
     <dependencies>
@@ -31,6 +32,12 @@
             <groupId>com.anthropic</groupId>
             <artifactId>anthropic-java</artifactId>
             <version>${anthropic.version}</version>
+        </dependency>
+        <!-- Validates model answers against the JSON Schema files (step 3). Uses Jackson 3, like Spring Boot 4. -->
+        <dependency>
+            <groupId>com.networknt</groupId>
+            <artifactId>json-schema-validator</artifactId>
+            <version>${json-schema-validator.version}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

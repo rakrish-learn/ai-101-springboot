@@ -34,8 +34,8 @@ are in [concepts.md](concepts.md).
 |---|---|---|---|
 | 1 | **Conversation memory** | Models are stateless: the app stores the history and resends it every turn. History limits, expiry, and why tool calls and results must stay together. | ✅ |
 | 2 | **Prompt engineering** | System prompts, prompt templates, temperature, few-shot examples, chain-of-thought ("think step by step"). Learned: current Claude models reject sampling settings (temperature, top_p); *effort* replaced them. | ✅ |
-| 3 | **Structured output** | Getting reliable JSON back: schemas, validation, retries | ⏭ |
-| 4 | **LLM fundamentals review** | Hands-on: tokens and token counts, next-token prediction and hallucination, temperature experiments, context window limits, parameters and quantization, model licenses | ⬜ |
+| 3 | **Structured output** | Getting reliable JSON back: schemas, validation, retries. Prompt vs JSON mode vs schema enforcement, on Ollama and Claude. Learned: valid isn't correct. | ✅ |
+| 4 | **LLM fundamentals review** | Hands-on: tokens and token counts, next-token prediction and hallucination, temperature experiments, context window limits, parameters and quantization, model licenses | ⏭ |
 | 5 | **Multiple models** | The OpenAI-compatible API as a common interface. Trying many open models locally (e.g. Qwen, Gemma, Mistral, Phi, gpt-oss, small DeepSeek) with a model catalog and side-by-side comparison. Reasoning ("thinking") models. Optional paid hosted models (e.g. Kimi, full DeepSeek). Adds URLs that don't name a model (e.g. `/api/local/...`), since `/api/llama/...` serves any local model. | ⬜ |
 | 6 | **Multimodal** | Vision models: describe a photo, read a receipt (local) | ⬜ |
 

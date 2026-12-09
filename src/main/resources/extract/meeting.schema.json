@@ -1,0 +1,29 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "date", "time", "attendees", "location"],
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "A short title for the meeting"
+    },
+    "date": {
+      "type": "string",
+      "format": "date",
+      "description": "Calendar date as YYYY-MM-DD"
+    },
+    "time": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "description": "Start time as 24-hour HH:MM, or null if not stated"
+    },
+    "attendees": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Names of the people meeting, not including the writer"
+    },
+    "location": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "description": "Where it happens, or null if not stated"
+    }
+  }
+}

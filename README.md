@@ -8,8 +8,9 @@ Spring Boot 4 chat app with two model providers:
 - **Claude** through the official [Anthropic Java SDK](https://github.com/anthropics/anthropic-sdk-java):
   used only when the URL names it, billed per call
 
-Built so far: chat with conversation memory, tool calling, system prompts, sampling options and
-prompt templates, with every request to the model visible in the log.
+Built so far: chat with conversation memory, tool calling, system prompts, sampling options, prompt
+templates and structured output (validated JSON, with retries), with every request to the model
+visible in the log.
 
 This project is a step-by-step way to learn AI engineering:
 - **[docs/ROADMAP.md](docs/ROADMAP.md):** the plan, step by step, with status
@@ -34,6 +35,9 @@ The model is chosen by the URL path:
 | `DELETE /api/claude/conversations` (all) | - | - | free (no Claude call) |
 | `GET /api/prompts` | - | - | free (lists the templates) |
 | `POST /api/prompts/{name}` | Llama | no | free |
+| `GET /api/extract` | - | - | free (lists the tasks and schemas) |
+| `POST /api/extract/{task}` | Llama | no | free |
+| `POST /api/claude/extract/{task}` | Claude | no | **paid** (1 to 3 calls) |
 
 Request body: `{"message": "...", "conversationId": "...", "system": "...", "options": {...}}`. Only
 `message` is required. `conversationId` continues a conversation (see
@@ -47,8 +51,9 @@ model answered, and the `conversationId` to continue with:
 ```
 
 Errors: **400** bad input, a conversation used on the wrong endpoint or with a different system prompt,
-or `options` sent to Claude; **404** unknown or expired conversation, or unknown prompt template;
-**409** conversation busy with another request; **422** model refused or the tool loop gave up.
+or `options` sent to Claude; **404** unknown or expired conversation, unknown prompt template or extraction task;
+**409** conversation busy with another request; **422** model refused, the tool loop gave up, or no
+valid JSON after every attempt.
 
 If Ollama isn't running, Llama endpoints return **503**. They never fall back to Claude.
 
@@ -214,6 +219,63 @@ models.
 
 To add a template, add a `.txt` file to `src/main/resources/prompts/` and restart the app.
 
+## Structured output
+
+Apps usually need **data**, not prose: `{"sentiment": "mixed", "rating": 3}` that code can use. A model
+only writes text, so the app has to make sure the JSON is there, has the right shape, and follows the
+rules. `POST /api/extract/{task}` turns text into validated JSON:
+
+```sh
+curl -s localhost:8080/api/extract/contact -H 'Content-Type: application/json' \
+  -d '{"text":"Had a great chat with Sam Lee from Acme today. Call him back on 555-0134."}'
+# {"task":"contact","model":"llama3.1:8b","mode":"schema",
+#  "data":{"name":"Sam Lee","email":null,"phone":"555-0134","company":"Acme"},
+#  "attempts":[{"reply":"{ \"name\": \"Sam Lee\", ... }","errors":[]}]}
+```
+
+**Tasks** live in `src/main/resources/extract/`: a JSON Schema (`NAME.schema.json`) and a prompt
+(`NAME.txt`) for each. `GET /api/extract` lists them.
+
+| Task | Extracts | Shows |
+|---|---|---|
+| `review` | sentiment, rating 1 to 5, pros, cons, summary | enums and number ranges |
+| `contact` | name, email, phone, company | `null` for anything not stated: does the model invent data? |
+| `meeting` | title, date, time, attendees, location | relative dates: the app adds today's date to the prompt |
+
+**Modes** (`"mode"` in the request). The prompt always includes the schema; only enforcement differs:
+
+| Mode | Ollama sends | Guarantee |
+|---|---|---|
+| `schema` (default) | `format: <the JSON Schema>` | The shape is enforced while the model writes |
+| `json` | `format: "json"` | Valid JSON, but any shape |
+| `prompt` | no `format` | None: just asked for |
+
+**Every answer is validated** against the full schema, then **retried** if it fails. The errors go back
+to the model ("Your reply was not valid: /rating: must have a maximum value of 5. Reply again..."),
+up to `extract.max-attempts` (3) tries. `attempts` in the response shows each reply and its errors.
+After the last try: **422**, with all the attempts. Extraction uses `temperature: 0` unless `options`
+says otherwise, because it should give the same facts every time.
+
+**Claude** (`/api/claude/extract/{task}`, paid): `schema` mode uses Claude's *structured outputs*
+(`output_config.format`). Claude doesn't support some schema rules (`minimum`, `maximum`, `maxLength`,
+...), so it gets a copy without them, and the app still checks every rule afterwards. `json` mode and
+`options` return **400**, before any call. Each attempt is a billed call; about $0.0002 on Haiku.
+
+**Valid isn't the same as correct.** In a real run, "lunch next Tuesday" (asked on Wednesday
+2026-12-09) gave `"date": "2026-12-13"`. That's a correctly formatted date, so it passed, but it's a
+Sunday: the right answer was 2026-12-15. Validation checks the shape and the rules, not the truth. Real
+apps let code do date maths, or give the model a small calendar; checking correctness is evaluation
+(roadmap step 9).
+
+Also from real runs with `llama3.1:8b`: on these inputs all three modes gave valid JSON on the first
+try, and `contact` returned `null` instead of inventing an email. The modes differ more with longer
+inputs, more complex schemas, smaller models and higher temperatures.
+
+To add a task, add `NAME.schema.json` and `NAME.txt` (with `{{text}}`) to `src/main/resources/extract/`
+and restart. Give every object `"additionalProperties": false` and list every field in `required` (use
+`null` for "not stated"): Claude requires the first, and both make answers predictable. A test checks
+the first.
+
 ## Seeing what's sent to the model
 
 Every call to a model is logged to the console (the IDE's Run window), step by step. One
@@ -273,7 +335,7 @@ Collection Runner shows pass/fail.
 
 | File | Contents | Cost |
 |---|---|---|
-| `ai-101-springboot.postman_collection.json` | Llama endpoints, conversations, system prompts, options, prompt templates, and the error checks | free |
+| `ai-101-springboot.postman_collection.json` | Llama endpoints, conversations, system prompts, options, prompt templates, structured output, and the error checks | free |
 | `ai-101-springboot-claude-PAID.postman_collection.json` | Claude endpoints | **paid**, every request is billed (except the ones marked free) |
 
 The Claude requests are in their own collection, so running the free one can never call Claude.
@@ -297,6 +359,7 @@ com.example.ai101
 ├── tools/          the tools, and ToolRunner that runs them                (shared)
 ├── trace/          model traffic logging, request ids                      (shared)
 ├── prompts/        prompt templates and /api/prompts                     (local models)
+├── extract/        structured output: tasks, validation, the retry loop  (shared)
 ├── ollama/         local models through Ollama (the default, free)
 └── claude/         Claude through the Anthropic SDK (only on /api/claude, paid)
 ```
@@ -339,6 +402,12 @@ The Claude path is the same shape: `ClaudeController` → `ClaudeToolChatService
 | `conversation/InMemoryConversationStore` | The implementation: limits, trimming, expiry |
 | `prompts/PromptController` | `/api/prompts`: list templates, fill one in and send it to the local model |
 | `prompts/PromptTemplates`, `prompts/PromptTemplate` | Reads the template files; fills in placeholders |
+| `extract/Extractor` | The structured output loop: ask, validate against the schema, send errors back, retry |
+| `extract/ExtractionTasks`, `extract/ExtractionTask` | Reads the task files; validates answers (networknt json-schema-validator) |
+| `extract/StructuredModel` | Interface each provider implements: one call that returns the reply text |
+| `extract/ExtractController` | `GET /api/extract`: the tasks and their schemas |
+| `ollama/OllamaStructuredModel`, `ollama/OllamaExtractController` | Ollama's `format` field; `POST /api/extract/{task}` |
+| `claude/ClaudeStructuredModel`, `claude/ClaudeExtractController` | Claude's structured outputs; `POST /api/claude/extract/{task}` |
 | `tools/AgentTool` | Interface every tool implements |
 | `tools/ToolRunner` | Runs a requested tool; any problem becomes an error result for the model |
 | `tools/CalculatorTool`, `tools/CurrentTimeTool` | The built-in tools |
@@ -396,6 +465,7 @@ Limits that protect cost and time (the reason for each value is also in `applica
 | `claude.max-tokens` | 2000 | Longest reply per call. Output tokens cost 5× input, so this is the main cost cap. A reply that hits it is cut off (`stop_reason: max_tokens`). |
 | `claude.max-tool-rounds` | 3 | Each round is a paid call, plus one final call: at most 4 calls. Claude can ask for several tools in one round, so most questions need 1 round. More usually means it's stuck. |
 | `ollama.max-tool-rounds` | 5 | Free, but small local models sometimes repeat a tool call, and each round takes seconds. |
+| `extract.max-attempts` | 3 | First try plus two retries with the errors. A model that can't fix its JSON after two rounds of feedback rarely does on the third; on Claude every attempt is billed. |
 | `conversation.max-messages` | 20 | About 10 question/answer pairs. Every kept message is resent, and on Claude billed, on every turn. |
 | `conversation.idle-timeout` | 30m | Long enough to pause and come back; abandoned conversations don't pile up. |
 | `conversation.max-conversations` | 1000 | Per provider. Bounds the app's memory use; the least recently used conversation is dropped first. |

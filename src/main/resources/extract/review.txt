@@ -1,0 +1,6 @@
+# Product review: sentiment, a 1 to 5 rating, pros, cons and a one-line summary.
+# Shows enums and number ranges.
+Analyze this product review.
+
+Review:
+{{text}}

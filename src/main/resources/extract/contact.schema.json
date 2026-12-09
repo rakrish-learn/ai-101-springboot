@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "email", "phone", "company"],
+  "properties": {
+    "name": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "description": "The person's full name, or null if not stated"
+    },
+    "email": {
+      "anyOf": [{ "type": "string", "format": "email" }, { "type": "null" }],
+      "description": "Email address exactly as written, or null if not stated"
+    },
+    "phone": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "description": "Phone number exactly as written, or null if not stated"
+    },
+    "company": {
+      "anyOf": [{ "type": "string" }, { "type": "null" }],
+      "description": "Company or organization, or null if not stated"
+    }
+  }
+}

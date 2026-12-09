@@ -20,7 +20,7 @@ public record PromptTemplate(String name, String description, String text) {
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{\\s*([a-zA-Z0-9_]+)\\s*}}");
 
     /** Reads a template file: leading lines starting with "#" describe it, the rest is the prompt. */
-    static PromptTemplate parse(String name, String file) {
+    public static PromptTemplate parse(String name, String file) {
         StringBuilder description = new StringBuilder();
         String[] lines = file.replace("\r\n", "\n").split("\n", -1);
         int i = 0;

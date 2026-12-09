@@ -2,6 +2,8 @@ package com.example.ai101.api;
 
 import com.example.ai101.conversation.ConversationBusyException;
 import com.example.ai101.conversation.ConversationNotFoundException;
+import com.example.ai101.extract.ExtractionFailedException;
+import com.example.ai101.extract.ExtractionTaskNotFoundException;
 import com.example.ai101.prompts.PromptTemplateNotFoundException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -11,7 +13,7 @@ import java.util.Map;
 
 /**
  * Errors common to every model: 400 bad input (also a conversation used on the wrong endpoint, or with a
- * different system prompt), 404 unknown conversation or prompt template, 409 conversation busy, 422 model refused or tool loop gave up.
+ * different system prompt), 404 unknown conversation, prompt template or extraction task, 409 conversation busy, 422 model refused or tool loop gave up.
  * Provider-specific errors are handled next to their provider:
  * claude/ClaudeExceptionHandler and ollama/OllamaExceptionHandler.
  */
@@ -31,6 +33,17 @@ public class ApiExceptionHandler {
     @ExceptionHandler(PromptTemplateNotFoundException.class)
     public ResponseEntity<Map<String, String>> noTemplate(PromptTemplateNotFoundException e) {
         return ResponseEntity.status(404).body(Map.of("error", e.getMessage()));
+    }
+
+    @ExceptionHandler(ExtractionTaskNotFoundException.class)
+    public ResponseEntity<Map<String, String>> noTask(ExtractionTaskNotFoundException e) {
+        return ResponseEntity.status(404).body(Map.of("error", e.getMessage()));
+    }
+
+    /** No valid JSON after every attempt: the attempts show what the model replied and why it was rejected. */
+    @ExceptionHandler(ExtractionFailedException.class)
+    public ResponseEntity<Map<String, Object>> extractionFailed(ExtractionFailedException e) {
+        return ResponseEntity.status(422).body(Map.of("error", e.getMessage(), "attempts", e.attempts()));
     }
 
     @ExceptionHandler(ConversationBusyException.class)

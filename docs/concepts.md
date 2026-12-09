@@ -10,8 +10,8 @@ later levels.
 | - | [Seeing the model traffic](#seeing-the-model-traffic) | built |
 | 1 | [Conversation memory](#1-conversation-memory) | built |
 | 2 | [Prompt engineering](#2-prompt-engineering) | built |
-| 3 | Structured output | next |
-| 4 | LLM fundamentals review | |
+| 3 | [Structured output](#3-structured-output) | built |
+| 4 | LLM fundamentals review | next |
 | 5 | Multiple models, OpenAI-compatible API | |
 | 6 | Multimodal (vision) | |
 | 7 | RAG | |
@@ -225,3 +225,79 @@ print(ask(TEMPLATE.format(topic="memory", audience="a 12-year-old"), system="Be 
 
 With the Anthropic Python SDK the system prompt is a separate argument:
 `client.messages.create(model=..., system="Be friendly.", messages=[...], max_tokens=...)`.
+
+---
+
+## 3. Structured output
+
+**What it is.** Getting **data** a program can use, such as JSON with known fields, instead of prose.
+Three levels of enforcement, plus the app's own checks:
+
+| Level | How | Guarantees |
+|---|---|---|
+| Prompt only | "Reply with JSON like this..." | Nothing: chatty text, missing fields or broken JSON are possible |
+| JSON mode | Ollama `format: "json"` | Parseable JSON, any shape |
+| Schema (*constrained decoding*) | Ollama `format: <schema>`, Claude `output_config.format` | The shape. While the model writes, tokens that would break the schema aren't allowed. |
+| **Validation in the app** | Check the answer against the full schema | The rules (ranges, formats), whatever the provider did |
+| **Retry with feedback** | Send the errors back and ask again | A second chance, usually enough |
+
+**In this project.**
+- A **task** is a JSON Schema plus a prompt, both files (`src/main/resources/extract/`). The schema is
+  the single source of truth: it's in the prompt, sent to the provider for enforcement, and used to
+  validate the answer.
+- `extract/Extractor` is the loop, written once: ask, parse, validate, retry with the errors (at most
+  `extract.max-attempts`). Each provider implements `StructuredModel`: one call, reply text back.
+- **Ollama** enforces the schema through `format`. **Claude** uses structured outputs, but rejects some
+  rules (`minimum`, `maximum`, `maxLength`, ...), so it gets a copy without them; the app checks them.
+  Anthropic's Python and TypeScript SDKs do the same thing automatically.
+- The response shows every attempt: the raw reply and its errors.
+
+**Trade-offs and lessons.**
+
+| Choice | Why | Cost |
+|---|---|---|
+| Schema in the prompt, in every mode | The model needs to know the shape and the meaning of each field; enforcement only blocks wrong shapes | Longer prompt |
+| Every field `required`, missing ones `null` | The model must say "not stated" explicitly; consumers never deal with absent keys | Slightly bigger schemas |
+| Validate even when enforced | Providers enforce the shape, not every rule, and not truth | A little code (a validator library) |
+| Retry with the errors | Models are good at fixing their own mistakes when told exactly what's wrong | Each retry is another call: time, and on Claude money |
+| `temperature: 0` for extraction | The same input should give the same facts | Less able to rephrase |
+| Tolerate a Markdown code block around the JSON | Models often wrap JSON in one | - |
+
+- **Valid isn't correct.** "Next Tuesday", asked on Wednesday 2026-12-09, became 2026-12-13, a Sunday.
+  It passed validation because it's a well-formed date. Give the model the facts it needs (a calendar),
+  or let code do what code does better (date maths), and measure correctness with evaluation (step 9).
+- **Tool calling is structured output too.** A tool's input schema (with Claude's `strict: true`) is
+  the same mechanism: the model fills in JSON that matches a schema.
+- **When enforcement isn't available** (some models and providers), prompt plus validation plus retry
+  still works well; that's how it was done before constrained decoding existed.
+
+**In Python.** Pydantic defines the shape, gives the JSON Schema, and validates:
+
+```python
+from typing import Literal
+import httpx
+from pydantic import BaseModel, Field, ValidationError
+
+class Review(BaseModel):
+    sentiment: Literal["positive", "negative", "mixed"]
+    rating: int = Field(ge=1, le=5)
+    pros: list[str]
+    cons: list[str]
+
+def extract(text: str, attempts: int = 3) -> Review:
+    messages = [{"role": "user", "content": f"Analyze this review as JSON:\n{text}"}]
+    for _ in range(attempts):
+        r = httpx.post("http://localhost:11434/api/chat", timeout=300, json={
+            "model": "llama3.1:8b", "messages": messages, "stream": False,
+            "format": Review.model_json_schema(), "options": {"temperature": 0}})
+        reply = r.json()["message"]["content"]
+        try:
+            return Review.model_validate_json(reply)
+        except ValidationError as e:          # send the errors back and try again
+            messages += [{"role": "assistant", "content": reply},
+                         {"role": "user", "content": f"Invalid: {e}. Reply with corrected JSON only."}]
+    raise ValueError("no valid answer")
+```
+
+With Claude, the Anthropic SDK does it in one call: `client.messages.parse(..., output_format=Review)`
+returns a validated `Review`. The *Instructor* library adds the retry loop for many providers.

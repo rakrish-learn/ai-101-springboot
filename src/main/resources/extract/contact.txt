@@ -1,0 +1,7 @@
+# Contact details: name, email, phone, company. Anything the text doesn't state must be null.
+# Shows nullable fields, and whether the model invents data it wasn't given.
+Extract the contact details from the text below. Use null for anything the text does not state.
+Do not guess or make anything up.
+
+Text:
+{{text}}

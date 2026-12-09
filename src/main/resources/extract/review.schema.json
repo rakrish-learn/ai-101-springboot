@@ -1,0 +1,33 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["sentiment", "rating", "pros", "cons", "summary"],
+  "properties": {
+    "sentiment": {
+      "type": "string",
+      "enum": ["positive", "negative", "mixed"],
+      "description": "The reviewer's overall feeling"
+    },
+    "rating": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "description": "The star rating the reviewer would give: 1 = terrible, 5 = excellent"
+    },
+    "pros": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Good points, short phrases; empty if none"
+    },
+    "cons": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Bad points, short phrases; empty if none"
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "The review in one short sentence"
+    }
+  }
+}
