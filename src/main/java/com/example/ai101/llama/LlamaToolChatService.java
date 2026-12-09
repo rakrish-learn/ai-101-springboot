@@ -3,8 +3,7 @@ package com.example.ai101.llama;
 import com.example.ai101.tools.AgentTool;
 import com.example.ai101.tools.ToolAnswer;
 import com.example.ai101.tools.ToolCall;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import com.example.ai101.trace.AiTrace;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -21,8 +20,6 @@ import java.util.stream.Collectors;
  */
 @Service
 public class LlamaToolChatService {
-
-    private static final Logger log = LoggerFactory.getLogger(LlamaToolChatService.class);
 
     private final OllamaClient ollama;
     private final int maxToolRounds;
@@ -42,8 +39,10 @@ public class LlamaToolChatService {
         List<Map<String, Object>> messages = new ArrayList<>();
         messages.add(Map.of("role", "user", "content", prompt));
         List<ToolCall> calls = new ArrayList<>();
+        AiTrace.log.info("user: {}", AiTrace.preview(prompt));
 
         for (int round = 0; round <= maxToolRounds; round++) {
+            AiTrace.log.info("round {}", round + 1);
             OllamaClient.OllamaMessage reply = ollama.chat(messages, toolDefinitions);
             if (!reply.hasToolCalls()) {
                 return new ToolAnswer(reply.content(), calls);
@@ -66,20 +65,22 @@ public class LlamaToolChatService {
     }
 
     private ToolCall run(OllamaClient.OllamaFunction fn) {
+        AiTrace.toolCall();
         Map<String, Object> input = fn.arguments() == null ? Map.of() : fn.arguments();
         AgentTool tool = tools.get(fn.name());
         if (tool == null) {
+            AiTrace.log.info("tool {} → unknown tool", fn.name());
             return new ToolCall(fn.name(), input, "Unknown tool: " + fn.name(), true);
         }
         try {
             String output = tool.execute(input);
-            log.info("Tool {} {} -> {}", fn.name(), input, output);
+            AiTrace.log.info("tool {} {} → {}", fn.name(), input, output);
             return new ToolCall(fn.name(), input, output, false);
         } catch (IllegalArgumentException e) {
-            log.info("Tool {} {} rejected input: {}", fn.name(), input, e.getMessage());
+            AiTrace.log.info("tool {} {} → rejected: {}", fn.name(), input, e.getMessage());
             return new ToolCall(fn.name(), input, e.getMessage(), true);
         } catch (RuntimeException e) {
-            log.warn("Tool {} {} failed", fn.name(), input, e);
+            AiTrace.log.warn("tool {} {} → failed", fn.name(), input, e);
             return new ToolCall(fn.name(), input, "Tool failed: " + e.getClass().getSimpleName(), true);
         }
     }

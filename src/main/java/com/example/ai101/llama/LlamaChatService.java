@@ -1,5 +1,6 @@
 package com.example.ai101.llama;
 
+import com.example.ai101.trace.AiTrace;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -16,6 +17,7 @@ public class LlamaChatService {
     }
 
     public String ask(String prompt) {
+        AiTrace.log.info("user: {}", AiTrace.preview(prompt));
         return ollama.chat(List.of(Map.of("role", "user", "content", prompt)), List.of()).content();
     }
 

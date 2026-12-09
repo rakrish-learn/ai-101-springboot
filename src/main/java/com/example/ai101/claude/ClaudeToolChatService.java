@@ -10,8 +10,7 @@ import com.anthropic.models.messages.ToolUseBlock;
 import com.example.ai101.tools.AgentTool;
 import com.example.ai101.tools.ToolAnswer;
 import com.example.ai101.tools.ToolCall;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import com.example.ai101.trace.AiTrace;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -23,8 +22,6 @@ import java.util.stream.Collectors;
 
 @Service
 public class ClaudeToolChatService {
-
-    private static final Logger log = LoggerFactory.getLogger(ClaudeToolChatService.class);
 
     private final AnthropicClient client;
     private final String model;
@@ -42,7 +39,7 @@ public class ClaudeToolChatService {
         this.maxTokens = maxTokens;
         this.maxToolRounds = maxToolRounds;
         this.tools = tools.stream().collect(Collectors.toMap(AgentTool::name, Function.identity()));
-        log.info("Claude tools available: {}", this.tools.keySet());
+        AiTrace.log.info("Claude tools available: {}", this.tools.keySet());
     }
 
     /**
@@ -57,9 +54,15 @@ public class ClaudeToolChatService {
         tools.values().forEach(tool -> params.addTool(tool.definition()));
 
         List<ToolCall> calls = new ArrayList<>();
+        AiTrace.log.info("user: {}", AiTrace.preview(prompt));
 
         for (int round = 0; round <= maxToolRounds; round++) {
-            Message response = client.messages().create(params.build());
+            AiTrace.log.info("round {}", round + 1);
+            MessageCreateParams request = params.build();
+            ClaudeTrace.request(request, tools.size());
+            long start = System.nanoTime();
+            Message response = client.messages().create(request);
+            ClaudeTrace.response(response, System.nanoTime() - start);
             StopReason stop = response.stopReason().orElse(null);
 
             if (StopReason.REFUSAL.equals(stop)) {
@@ -89,20 +92,22 @@ public class ClaudeToolChatService {
 
     @SuppressWarnings("unchecked")
     private ToolCall run(ToolUseBlock use) {
+        AiTrace.toolCall();
         Map<String, Object> input = use._input().convert(Map.class);
         AgentTool tool = tools.get(use.name());
         if (tool == null) {
+            AiTrace.log.info("tool {} → unknown tool", use.name());
             return new ToolCall(use.name(), input, "Unknown tool: " + use.name(), true);
         }
         try {
             String output = tool.execute(input);
-            log.info("Tool {} {} -> {}", use.name(), input, output);
+            AiTrace.log.info("tool {} {} → {}", use.name(), input, output);
             return new ToolCall(use.name(), input, output, false);
         } catch (IllegalArgumentException e) {
-            log.info("Tool {} {} rejected input: {}", use.name(), input, e.getMessage());
+            AiTrace.log.info("tool {} {} → rejected: {}", use.name(), input, e.getMessage());
             return new ToolCall(use.name(), input, e.getMessage(), true);
         } catch (RuntimeException e) {
-            log.warn("Tool {} {} failed", use.name(), input, e);
+            AiTrace.log.warn("tool {} {} → failed", use.name(), input, e);
             return new ToolCall(use.name(), input, "Tool failed: " + e.getClass().getSimpleName(), true);
         }
     }

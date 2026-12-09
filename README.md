@@ -66,6 +66,58 @@ curl -s localhost:8080/api/tools/chat \
   -d '{"message":"What day is it in Tokyo, and what is 1234.5 * 6789 / 3?"}'
 ```
 
+## Seeing what's sent to the model
+
+Every call to a model is logged to the console (the IDE's Run window), step by step. One
+`/api/tools/chat` request looks like this (timestamps and prefixes shortened):
+
+```
+INFO  req-61c4 → POST /api/tools/chat
+INFO  req-61c4 user: "What is 6 * 7?"
+INFO  req-61c4 round 1
+INFO  req-61c4 → ollama llama3.1:8b: 1 message(s), tools [calculate, get_current_time]
+DEBUG req-61c4 ollama request JSON:   { ...exact JSON sent... }
+DEBUG req-61c4 ollama response JSON:  { ...exact JSON received... }
+INFO  req-61c4 ← ollama: tool call(s) [calculate {expression=6 * 7}] (tokens in 306 (305 from cache) / out 19, 0.5 s)
+INFO  req-61c4 tool calculate {expression=6 * 7} → 42
+INFO  req-61c4 round 2
+INFO  req-61c4 → ollama llama3.1:8b: 3 message(s), tools [calculate, get_current_time]
+INFO  req-61c4 ← ollama: answer "The result of 6 * 7 is 42." (tokens in 94 (93 from cache) / out 13, 0.3 s)
+INFO  req-61c4 ← 200 in 0.8 s, 2 model call(s), 1 tool call(s)
+```
+
+How to read it:
+- **`req-61c4`** groups the lines of one request, even when several requests run at once.
+- **`→` / `←`** mark what goes to the model and what comes back.
+- **Rounds** are the tool loop. In round 1 the model asks for a tool instead of answering. The app runs
+  the tool, adds the result to the conversation (now 3 messages), and asks again.
+- **Tokens in / out** are Ollama's own statistics (`prompt_eval_count` and `eval_count` in the response
+  JSON). The app sends the whole conversation *and* the tool definitions on every call, because the model
+  remembers nothing between calls. **From cache** (`prompt_eval_cached_count`) is the part of the input
+  Ollama reused from an earlier call instead of processing it again, which is why a repeated question
+  answers faster. Ollama's docs don't say exactly how it counts once caching is involved. For example,
+  round 2 above reports fewer input tokens than round 1 even though it sends more, so treat these numbers
+  as Ollama's statistics, not an exact prompt size. Claude reports `input_tokens` / `output_tokens`,
+  which is what it bills by.
+- **The first call after a pause is slower:** Ollama has to load the model into memory first (`load_duration`
+  in the response JSON).
+
+Settings in `application.properties`:
+
+| Setting | Effect |
+|---|---|
+| `logging.level.ai.trace=DEBUG` | Summary lines plus the full request/response JSON (default) |
+| `logging.level.ai.trace=INFO` | Summary lines only |
+| `logging.level.ai.trace=OFF` | No model traffic logging |
+| `ai.trace.max-json-chars=2000` | Cut each logged JSON to 2000 characters (`0` = no limit) |
+
+Claude calls are logged the same way (`→ claude` / `←`, with `stop_reason` and token usage). For the
+raw HTTP traffic, set the environment variable `ANTHROPIC_LOG=debug` in the run configuration. The SDK
+then prints every request and response and hides the API key.
+
+Logs contain your prompts and the model's answers. They're only printed to the console, not saved to
+files. API keys are never logged.
+
 ## Postman
 
 Import both files into Postman (**Import** → pick the file). Each request has tests, so the
@@ -106,6 +158,8 @@ Base package `com.example.ai101`. Each model's code is in its own package:
 | `llama/OllamaClient`, `llama/OllamaConfig` | HTTP client for Ollama's `/api/chat`, no SDK needed |
 | `llama/OllamaExceptionHandler` | Ollama errors (503 not running, 404 model missing) |
 | `tools/*` | Tools, shared by both models |
+| `trace/AiTrace`, `trace/RequestTraceFilter` | Model traffic logging, request ids |
+| `claude/ClaudeTrace` | Claude-specific traffic logging |
 
 Both tool loops work the same way. Each sends the conversation with the tool list, runs every tool
 the model asks for, sends the results back, and repeats until the model answers. A loop gives up
@@ -151,6 +205,8 @@ In `src/main/resources/application.properties`:
   `llama3.1:70b`), `ollama.base-url`, `ollama.timeout`
 - **Claude:** `claude.model`, `claude.max-tokens`
 - **Both:** `*.max-tool-rounds`
+- **Logging:** `logging.level.ai.trace`, `ai.trace.max-json-chars` (see
+  [Seeing what's sent to the model](#seeing-whats-sent-to-the-model))
 
 ## Tests
 ```sh

@@ -4,6 +4,7 @@ import com.anthropic.client.AnthropicClient;
 import com.anthropic.models.messages.Message;
 import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.StopReason;
+import com.example.ai101.trace.AiTrace;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -25,13 +26,17 @@ public class ClaudeChatService {
     }
 
     public String ask(String prompt) {
+        AiTrace.log.info("user: {}", AiTrace.preview(prompt));
         MessageCreateParams params = MessageCreateParams.builder()
                 .model(model)
                 .maxTokens(maxTokens)
                 .addUserMessage(prompt)
                 .build();
 
+        ClaudeTrace.request(params, 0);
+        long start = System.nanoTime();
         Message response = client.messages().create(params);
+        ClaudeTrace.response(response, System.nanoTime() - start);
 
         if (response.stopReason().map(StopReason.REFUSAL::equals).orElse(false)) {
             throw new IllegalStateException("Claude declined to answer this request.");
