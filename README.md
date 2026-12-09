@@ -346,7 +346,10 @@ Both use a `baseUrl` variable (default `http://localhost:8080`).
 - a request points at an endpoint that no longer exists
 - a Claude request is in the free collection
 
-When you add, rename or remove an endpoint, update the collection (and `api.http`).
+`ApiHttpSyncTest` does the same for `api.http`: every endpoint has a request, every request has an
+endpoint, and every Claude request is in its `Claude (PAID ...)` section.
+
+When you add, rename or remove an endpoint, update both the collections and `api.http`.
 
 ## How the code is organized
 

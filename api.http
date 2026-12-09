@@ -24,6 +24,14 @@ Content-Type: application/json
   "message": "What is (17.5 + 4) ^ 2?"
 }
 
+### Plain chat, with the model named explicitly
+POST http://localhost:8080/api/llama/chat
+Content-Type: application/json
+
+{
+  "message": "Give me one fun fact about the JVM."
+}
+
 ### Empty message -> expect 400
 POST http://localhost:8080/api/chat
 Content-Type: application/json
@@ -184,6 +192,14 @@ Content-Type: application/json
   "values": { "topic": "JVMs" }
 }
 
+### Unknown template -> expect 404 (lists the templates)
+POST http://localhost:8080/api/prompts/no-such-template
+Content-Type: application/json
+
+{
+  "values": {}
+}
+
 ### ---------- Structured output (free) ----------
 
 ### List the extraction tasks and their JSON Schemas
@@ -224,12 +240,37 @@ Content-Type: application/json
   "text": "Had a great chat with Sam Lee from Acme today. Call him back on 555-0134."
 }
 
+### Contact with an email - email filled in, phone null
+POST http://localhost:8080/api/extract/contact
+Content-Type: application/json
+
+{
+  "text": "For the invoice, contact Priya Shah (priya.shah@example.com) at Northwind."
+}
+
 ### Meeting with a relative date - the app adds today's date to the prompt
 POST http://localhost:8080/api/extract/meeting
 Content-Type: application/json
 
 {
   "text": "Let's do lunch with Sam and Alex next Tuesday at 1pm at Luigi's."
+}
+
+### Unknown task -> expect 404 (lists the tasks)
+POST http://localhost:8080/api/extract/horoscope
+Content-Type: application/json
+
+{
+  "text": "Hello"
+}
+
+### Unknown mode -> expect 400
+POST http://localhost:8080/api/extract/review
+Content-Type: application/json
+
+{
+  "text": "Great!",
+  "mode": "yaml"
 }
 
 ### ---------- Claude (PAID - every request is billed) ----------
@@ -275,4 +316,41 @@ Content-Type: application/json
 {
   "text": "The screen is gorgeous and the speakers are loud, but it gets hot when I play games and the battery lasts only three hours.",
   "mode": "schema"
+}
+
+### Claude conversation 1/2 (PAID) - the response's conversationId is saved
+POST http://localhost:8080/api/claude/chat
+Content-Type: application/json
+
+{
+  "message": "My name is Sam. Please remember it."
+}
+
+> {% client.global.set("claudeConversationId", response.body.conversationId); %}
+
+### Claude conversation 2/2 (PAID)
+POST http://localhost:8080/api/claude/chat
+Content-Type: application/json
+
+{
+  "message": "What is my name?",
+  "conversationId": "{{claudeConversationId}}"
+}
+
+### Claude conversation: view the stored history (free, no Claude call)
+GET http://localhost:8080/api/claude/conversations/{{claudeConversationId}}
+
+### Claude conversation: forget it (free) -> 204
+DELETE http://localhost:8080/api/claude/conversations/{{claudeConversationId}}
+
+### Claude conversations: forget all (free) -> {"deleted": n}
+DELETE http://localhost:8080/api/claude/conversations
+
+### Claude structured output, json mode -> expect 400 (free: refused before any Claude call)
+POST http://localhost:8080/api/claude/extract/review
+Content-Type: application/json
+
+{
+  "text": "Great!",
+  "mode": "json"
 }
