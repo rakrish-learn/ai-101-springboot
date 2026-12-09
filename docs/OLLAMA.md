@@ -1,0 +1,102 @@
+# Ollama: install, run and manage local models
+
+[Ollama](https://ollama.com) runs open models (Llama, Qwen, Gemma, …) on your own computer and
+serves them over a small HTTP API. This app sends its default (free) chat requests to it.
+
+Three things to keep apart:
+
+| Piece | What it is | Example |
+|---|---|---|
+| **Ollama** | The program that runs models (the "game console") | `/opt/homebrew/bin/ollama` |
+| **A model** | A large file of learned numbers (the "game") | `llama3.1:8b`, about 4.9 GB |
+| **The Ollama server** | Ollama running in the background, waiting for requests | `http://localhost:11434` |
+
+## 1. Install (once)
+
+macOS, with [Homebrew](https://brew.sh):
+
+```sh
+brew install ollama
+```
+
+This installs the command-line tool only. Ollama also offers a desktop app with a menu-bar icon, which
+includes the same server; use one or the other, not both. For Linux and Windows, see
+[ollama.com/download](https://ollama.com/download).
+
+## 2. Start the server
+
+Choose one way:
+
+| Way | Command | When it runs | Stop it |
+|---|---|---|---|
+| **By hand** | `ollama serve` | Until you close it, log out or restart the computer | `Ctrl+C`, or quit the terminal |
+| **At login** | `brew services start ollama` | Always, after every login | `brew services stop ollama` |
+
+- **By hand** uses no resources when you're not working on the project, but you must start it again
+  after every restart. Until you do, the app's local-model endpoints return **503**.
+- **Don't run both.** They'd compete for port 11434. If you switch to the service, stop any
+  hand-started `ollama serve` first.
+
+**Check that it's running:**
+
+```sh
+curl -s localhost:11434/api/version     # {"version":"..."} = running; no answer = not running
+ollama ps                               # which models are loaded in memory right now
+```
+
+## 3. Download a model (once per model)
+
+```sh
+ollama pull llama3.1:8b      # the app's default model, about 4.9 GB
+```
+
+The app uses whichever model `ollama.model` names in `application.properties`. To try another one, pull
+it and change that line; see "Trying other models" below.
+
+## Everyday commands
+
+| Command | What it does |
+|---|---|
+| `ollama list` | Downloaded models and their sizes |
+| `ollama ps` | Models loaded in memory now, and until when |
+| `ollama pull <model>` | Download a model, or update it to the latest version |
+| `ollama rm <model>` | Delete a model and free its disk space |
+| `ollama run <model>` | Chat with a model in the terminal, without the app (`/bye` to exit) |
+| `ollama --version` | Installed version |
+| `brew upgrade ollama` | Update Ollama itself, then restart the server |
+
+## Good to know
+
+- **The first request after a pause is slow.** Ollama loads the model into memory on first use (a few
+  seconds), keeps it there for a while (5 minutes by default), then unloads it to free memory. You can
+  see this as `load_duration` in the app's DEBUG logs.
+- **Where models are stored:** `~/.ollama/models`. Check their size with `du -sh ~/.ollama/models`.
+- **Memory needed:** roughly the model's file size, plus some extra for the conversation. A model about
+  as large as your free memory will be slow or fail to load.
+- **Everything stays on your machine.** No account is needed, and prompts aren't sent anywhere.
+- **Raw API:** the app calls `POST /api/chat`. You can call it yourself:
+  ```sh
+  curl -s localhost:11434/api/chat \
+    -d '{"model":"llama3.1:8b","messages":[{"role":"user","content":"Hi"}],"stream":false}'
+  ```
+
+## Trying other models
+
+1. Find a model in the [Ollama library](https://ollama.com/library). For `/api/tools/chat`, pick one
+   marked as supporting **tools**.
+2. Check its size against your free memory and disk space.
+3. `ollama pull <model>`
+4. Set `ollama.model=<model>` in `src/main/resources/application.properties` and restart the app.
+5. Every response's `model` field shows which model answered.
+
+Roadmap step 5 adds choosing the model per request, with no restart needed.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| App returns **503** "Ollama not reachable" | The server isn't running | `ollama serve`, or `brew services start ollama` |
+| App returns **502** with "run `ollama pull …`" | The model named in `ollama.model` isn't downloaded | `ollama pull <model>` |
+| `ollama serve` fails because port 11434 is in use | A server is already running (by hand or as a service) | Use the running one, or stop it first |
+| `/api/tools/chat` fails or ignores the tools | The model doesn't support tool calling | Choose a model marked "tools" in the library |
+| Very slow answers | Model too big for your memory, or it's loading after a pause | Try a smaller model; the second request is faster |

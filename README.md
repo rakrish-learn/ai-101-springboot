@@ -6,8 +6,10 @@ Spring Boot 4 chat app with two model providers:
 - **Claude** through the official [Anthropic Java SDK](https://github.com/anthropics/anthropic-sdk-java):
   used only when the URL names it, billed per call
 
-Learning notes for each AI concept in this project, with Python equivalents, are in
-[docs/concepts.md](docs/concepts.md).
+This project is a step-by-step way to learn AI engineering:
+- **[docs/ROADMAP.md](docs/ROADMAP.md):** the plan, step by step, with status
+- **[docs/concepts.md](docs/concepts.md):** learning notes for each concept, with Python equivalents
+- **[docs/OLLAMA.md](docs/OLLAMA.md):** installing, running and managing local models
 
 ## Endpoints
 
@@ -50,6 +52,9 @@ If Ollama isn't running, Llama endpoints return **503**. They never fall back to
   ollama serve                 # or: brew services start ollama  (starts at login)
   ollama pull llama3.1:8b      # ~4.9 GB, once
   ```
+  What each step does, how to check Ollama is running, other models and troubleshooting:
+  [docs/OLLAMA.md](docs/OLLAMA.md). Note that a hand-started `ollama serve` stops when you log out or
+  restart.
 - Claude credentials, only for `/api/claude/...`:
   ```sh
   ant auth login            # browser sign-in, or:
