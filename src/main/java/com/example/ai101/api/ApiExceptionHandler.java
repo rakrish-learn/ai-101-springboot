@@ -1,5 +1,7 @@
 package com.example.ai101.api;
 
+import com.example.ai101.conversation.ConversationBusyException;
+import com.example.ai101.conversation.ConversationNotFoundException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -7,7 +9,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import java.util.Map;
 
 /**
- * Errors common to every model. Provider-specific errors are handled next to their provider:
+ * Errors common to every model: 400 bad input (also a conversation used on the wrong endpoint),
+ * 404 unknown conversation, 409 conversation busy, 422 model refused or tool loop gave up.
+ * Provider-specific errors are handled next to their provider:
  * claude/ClaudeExceptionHandler and llama/OllamaExceptionHandler.
  */
 @RestControllerAdvice
@@ -16,6 +20,16 @@ public class ApiExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> badRequest(IllegalArgumentException e) {
         return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+    }
+
+    @ExceptionHandler(ConversationNotFoundException.class)
+    public ResponseEntity<Map<String, String>> notFound(ConversationNotFoundException e) {
+        return ResponseEntity.status(404).body(Map.of("error", e.getMessage()));
+    }
+
+    @ExceptionHandler(ConversationBusyException.class)
+    public ResponseEntity<Map<String, String>> busy(ConversationBusyException e) {
+        return ResponseEntity.status(409).body(Map.of("error", e.getMessage()));
     }
 
     /** Model refused, or a tool loop gave up. */

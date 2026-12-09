@@ -20,6 +20,7 @@ import org.springframework.web.client.RestClient;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -31,6 +32,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** The model traffic log shows each step of the workflow. Fake Ollama, no network. */
 @ExtendWith(OutputCaptureExtension.class)
 class TraceLoggingTest {
+
+    static com.example.ai101.conversation.ConversationStore<java.util.Map<String, Object>> newStore() {
+        return new com.example.ai101.conversation.InMemoryConversationStore<>(
+                new com.example.ai101.conversation.ConversationLimits(20, java.time.Duration.ofMinutes(30), 1000),
+                m -> "user".equals(m.get("role")), java.time.Clock.systemUTC());
+    }
 
     /** Unit tests run without Spring Boot's logging setup, so turn on DEBUG the way application.properties does. */
     @org.junit.jupiter.api.BeforeEach
@@ -44,7 +51,7 @@ class TraceLoggingTest {
         RestClient.Builder builder = RestClient.builder().baseUrl("http://ollama.test");
         MockRestServiceServer ollama = MockRestServiceServer.bindTo(builder).build();
         OllamaClient client = new OllamaClient(builder.build(), "llama3.1:8b");
-        var service = new LlamaToolChatService(client, List.of(new CalculatorTool(), new CurrentTimeTool()), 10);
+        var service = new LlamaToolChatService(client, List.of(new CalculatorTool(), new CurrentTimeTool()), newStore(), 10);
 
         ollama.expect(requestTo("http://ollama.test/api/chat")).andRespond(withSuccess("""
                 {"message":{"role":"assistant","content":"",
@@ -55,7 +62,7 @@ class TraceLoggingTest {
                 {"message":{"role":"assistant","content":"6 * 7 = 42"},"prompt_eval_count":245,"prompt_eval_cached_count":210,"eval_count":9}
                 """, MediaType.APPLICATION_JSON));
 
-        service.ask("What is 6 * 7?");
+        service.ask("What is 6 * 7?", null);
 
         String log = output.getAll();
         assertTrue(log.contains("user: \"What is 6 * 7?\""), log);
@@ -77,12 +84,12 @@ class TraceLoggingTest {
         LlamaChatService llama = mock(LlamaChatService.class);
         String[] idDuringRequest = new String[1];
         when(llama.model()).thenReturn("llama3.1:8b");
-        when(llama.ask(anyString())).thenAnswer(inv -> {
+        when(llama.ask(anyString(), any())).thenAnswer(inv -> {
             idDuringRequest[0] = MDC.get("reqId");
             AiTrace.modelCall();
-            return "hi";
+            return new com.example.ai101.api.ChatAnswer("hi", "c1");
         });
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(new LlamaController(llama, mock(LlamaToolChatService.class)))
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new LlamaController(llama, mock(LlamaToolChatService.class), newStore()))
                 .addFilters(new RequestTraceFilter())
                 .build();
 

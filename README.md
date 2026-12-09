@@ -6,6 +6,9 @@ Spring Boot 4 chat app with two model providers:
 - **Claude** through the official [Anthropic Java SDK](https://github.com/anthropics/anthropic-sdk-java):
   used only when the URL names it, billed per call
 
+Learning notes for each AI concept in this project, with Python equivalents, are in
+[docs/concepts.md](docs/concepts.md).
+
 ## Endpoints
 
 The model is chosen by the URL path:
@@ -18,13 +21,23 @@ The model is chosen by the URL path:
 | `POST /api/llama/tools/chat` | Llama | yes | free |
 | `POST /api/claude/chat` | Claude | no | **paid** |
 | `POST /api/claude/tools/chat` | Claude | yes | **paid** |
+| `GET` / `DELETE /api/llama/conversations/{id}` | - | - | free |
+| `DELETE /api/llama/conversations` (all) | - | - | free |
+| `GET` / `DELETE /api/claude/conversations/{id}` | - | - | free (no Claude call) |
+| `DELETE /api/claude/conversations` (all) | - | - | free (no Claude call) |
 
-Request body: `{"message": "..."}`. Responses include `model`, so you can always see which model answered:
+Request body: `{"message": "...", "conversationId": "..."}`, where `conversationId` is optional (see
+[Conversation memory](#conversation-memory)). Responses include `model`, so you can always see which
+model answered, and the `conversationId` to continue with:
 
 ```json
-{"model":"llama3.1:8b","reply":"..."}
-{"model":"llama3.1:8b","reply":"...","toolCalls":[{"name":"calculate","input":{...},"output":"...","error":false}]}
+{"model":"llama3.1:8b","reply":"...","conversationId":"546490cd-..."}
+{"model":"llama3.1:8b","reply":"...","toolCalls":[{"name":"calculate","input":{...},"output":"...","error":false}],"conversationId":"..."}
 ```
+
+Errors: **400** bad input or a conversation used on the wrong endpoint, **404** unknown or expired
+conversation, **409** conversation busy with another request, **422** model refused or the tool loop
+gave up.
 
 If Ollama isn't running, Llama endpoints return **503**. They never fall back to Claude.
 
@@ -65,6 +78,47 @@ curl -s localhost:8080/api/tools/chat \
   -H 'Content-Type: application/json' \
   -d '{"message":"What day is it in Tokyo, and what is 1234.5 * 6789 / 3?"}'
 ```
+
+## Conversation memory
+
+The model remembers nothing between calls. "Memory" means the app stores each conversation and sends
+**the whole history with every request**. That's also why long conversations get slower and, on
+Claude, more expensive: every earlier message is sent and counted as input tokens again.
+
+1. Send a message without `conversationId`. A new conversation starts, and the response includes its id.
+2. Send the next message with that `conversationId`. The model now sees the earlier turns.
+
+```sh
+curl -s localhost:8080/api/chat -H 'Content-Type: application/json' \
+  -d '{"message":"My name is Sam. Please remember it."}'
+# {"model":"llama3.1:8b","reply":"I'll remember it...","conversationId":"546490cd-..."}
+
+curl -s localhost:8080/api/chat -H 'Content-Type: application/json' \
+  -d '{"message":"What is my name?","conversationId":"546490cd-..."}'
+# {"model":"llama3.1:8b","reply":"Your name is Sam!","conversationId":"546490cd-..."}
+```
+
+In the log you can watch the history grow: turn 1 sends 1 message (19 input tokens), turn 2 sends 3
+messages (53 input tokens).
+
+**See exactly what the model will get next turn:** `GET /api/llama/conversations/{id}` (or
+`/api/claude/...`). `DELETE` the same path to forget a conversation, or
+`DELETE /api/llama/conversations` (or `/api/claude/conversations`) to forget all of them at once. It
+returns `{"deleted": n}`. A request still running at that moment finishes normally, but its turn isn't kept.
+
+Rules:
+- **Separate per provider and endpoint.** A conversation started on `/api/chat` continues only on
+  `/api/chat` (or its alias `/api/llama/chat`). Using it on the tools endpoint returns 400, because
+  Claude rejects tool history when no tools are offered.
+- **History limit:** the last `conversation.max-messages` messages are kept. History is only cut
+  before a message you typed, so a tool request and its result always stay together.
+- **Failed turns aren't saved.** If the model errors or the tool loop gives up, the history stays as it
+  was before that turn.
+- **One request at a time per conversation.** A second request while the first is still running gets
+  **409**, rather than both overwriting each other's history.
+- **In memory only.** Conversations disappear after `conversation.idle-timeout` without use, or when
+  the app restarts. Storing them in Redis or a database is a later topic; the code depends on the
+  `ConversationStore` interface, so only a new implementation would be needed.
 
 ## Seeing what's sent to the model
 
@@ -157,6 +211,7 @@ Base package `com.example.ai101`. Each model's code is in its own package:
 | `llama/LlamaToolChatService` | Llama tool-use loop |
 | `llama/OllamaClient`, `llama/OllamaConfig` | HTTP client for Ollama's `/api/chat`, no SDK needed |
 | `llama/OllamaExceptionHandler` | Ollama errors (503 not running, 404 model missing) |
+| `conversation/*` | Conversation memory: `ConversationStore` interface, in-memory implementation, limits |
 | `tools/*` | Tools, shared by both models |
 | `trace/AiTrace`, `trace/RequestTraceFilter` | Model traffic logging, request ids |
 | `claude/ClaudeTrace` | Claude-specific traffic logging |
@@ -213,6 +268,9 @@ Limits that protect cost and time (the reason for each value is also in `applica
 | `claude.max-tokens` | 2000 | Longest reply per call. Output tokens cost 5× input, so this is the main cost cap. A reply that hits it is cut off (`stop_reason: max_tokens`). |
 | `claude.max-tool-rounds` | 3 | Each round is a paid call, plus one final call: at most 4 calls. Claude can ask for several tools in one round, so most questions need 1 round. More usually means it's stuck. |
 | `ollama.max-tool-rounds` | 5 | Free, but small local models sometimes repeat a tool call, and each round takes seconds. |
+| `conversation.max-messages` | 20 | About 10 question/answer pairs. Every kept message is resent, and on Claude billed, on every turn. |
+| `conversation.idle-timeout` | 30m | Long enough to pause and come back; abandoned conversations don't pile up. |
+| `conversation.max-conversations` | 1000 | Per provider. Bounds the app's memory use; the least recently used conversation is dropped first. |
 
 Worst case on Haiku with these limits: 4 calls × 2,000 output tokens ≈ $0.004 per request. Normal
 requests cost much less. If a loop hits the limit, the request returns **422** with

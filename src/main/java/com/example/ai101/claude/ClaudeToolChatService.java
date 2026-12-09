@@ -4,9 +4,12 @@ import com.anthropic.client.AnthropicClient;
 import com.anthropic.models.messages.ContentBlockParam;
 import com.anthropic.models.messages.Message;
 import com.anthropic.models.messages.MessageCreateParams;
+import com.anthropic.models.messages.MessageParam;
 import com.anthropic.models.messages.StopReason;
 import com.anthropic.models.messages.ToolResultBlockParam;
 import com.anthropic.models.messages.ToolUseBlock;
+import com.example.ai101.conversation.Conversation;
+import com.example.ai101.conversation.ConversationStore;
 import com.example.ai101.tools.AgentTool;
 import com.example.ai101.tools.ToolAnswer;
 import com.example.ai101.tools.ToolCall;
@@ -28,13 +31,16 @@ public class ClaudeToolChatService {
     private final long maxTokens;
     private final int maxToolRounds;
     private final Map<String, AgentTool> tools;
+    private final ConversationStore<MessageParam> conversations;
 
     public ClaudeToolChatService(AnthropicClient client,
                          List<AgentTool> tools,
+                         ConversationStore<MessageParam> conversations,
                          @Value("${claude.model}") String model,
                          @Value("${claude.max-tokens}") long maxTokens,
                          @Value("${claude.max-tool-rounds:3}") int maxToolRounds) {
         this.client = client;
+        this.conversations = conversations;
         this.model = model;
         this.maxTokens = maxTokens;
         this.maxToolRounds = maxToolRounds;
@@ -44,17 +50,30 @@ public class ClaudeToolChatService {
 
     /**
      * Manual agentic loop: send the conversation, run every tool Claude asks for, send all results back
-     * in one user message, and repeat until Claude stops asking for tools.
+     * in one user message, and repeat until Claude stops asking for tools. {@code conversationId} null
+     * starts a new conversation.
      */
-    public ToolAnswer ask(String prompt) {
+    public ToolAnswer ask(String prompt, String conversationId) {
+        AiTrace.log.info("user: {}", AiTrace.preview(prompt));
+        Conversation<MessageParam> conversation = conversations.startOrContinue(conversationId, "tools");
+        try {
+            return runTurn(prompt, conversation);
+        } finally {
+            conversations.release(conversation);
+        }
+    }
+
+    private ToolAnswer runTurn(String prompt, Conversation<MessageParam> conversation) {
+        // Start from the stored history: this is the whole of Claude's "memory" of the conversation.
+        AiTrace.log.info("conversation {} ({} earlier message(s))", conversation.id(), conversation.messages().size());
         MessageCreateParams.Builder params = MessageCreateParams.builder()
                 .model(model)
                 .maxTokens(maxTokens)
+                .messages(conversation.messages())
                 .addUserMessage(prompt);
         tools.values().forEach(tool -> params.addTool(tool.definition()));
 
         List<ToolCall> calls = new ArrayList<>();
-        AiTrace.log.info("user: {}", AiTrace.preview(prompt));
 
         for (int round = 0; round <= maxToolRounds; round++) {
             AiTrace.log.info("round {}", round + 1);
@@ -69,7 +88,10 @@ public class ClaudeToolChatService {
                 throw new IllegalStateException("Claude declined to answer this request.");
             }
             if (!StopReason.TOOL_USE.equals(stop)) {
-                return new ToolAnswer(text(response), calls);
+                List<MessageParam> history = new ArrayList<>(request.messages());
+                history.add(response.toParam());
+                ClaudeChatService.saveAndLog(conversations, conversation, history);
+                return new ToolAnswer(text(response), calls, conversation.id());
             }
 
             // Keep Claude's turn (including its tool_use blocks) in the history, then answer every call.
@@ -87,6 +109,7 @@ public class ClaudeToolChatService {
             params.addUserMessageOfContentBlockParams(results);
         }
 
+        // Nothing is saved when a turn fails, so the stored history never holds a half-finished turn.
         throw new IllegalStateException("Gave up: the model still wanted tools after " + maxToolRounds
                 + " tool rounds (" + (maxToolRounds + 1) + " model calls). Limit: claude.max-tool-rounds.");
     }

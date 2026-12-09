@@ -71,7 +71,7 @@ class PostmanCollectionSyncTest {
                 for (String prefix : prefixes) {
                     for (String path : mapping.path()) {
                         for (var verb : mapping.method()) {
-                            endpoints.add(verb.name() + " " + prefix + path);
+                            endpoints.add(verb.name() + " " + normalize(prefix + path));
                         }
                     }
                 }
@@ -79,6 +79,11 @@ class PostmanCollectionSyncTest {
         }
         assertFalse(endpoints.isEmpty(), "No controller endpoints found - check the package name");
         return endpoints;
+    }
+
+    /** Path variables look different on each side: {id} in Spring, {{conversationId}} in Postman. Both become {}. */
+    private static String normalize(String path) {
+        return path.replaceAll("\\{\\{[^}]*}}", "{}").replaceAll("\\{[^}]*}", "{}");
     }
 
     /** "POST /api/chat" for every request in a collection, duplicates removed. */
@@ -89,7 +94,7 @@ class PostmanCollectionSyncTest {
         for (Map<String, Object> request : requests) {
             Object url = request.get("url");
             String raw = url instanceof Map<?, ?> m ? String.valueOf(m.get("raw")) : String.valueOf(url);
-            result.add(request.get("method") + " " + raw.replace("{{baseUrl}}", ""));
+            result.add(request.get("method") + " " + normalize(raw.replace("{{baseUrl}}", "")));
         }
         return result;
     }

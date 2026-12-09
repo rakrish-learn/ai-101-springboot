@@ -1,11 +1,18 @@
 {
   "info": {
     "name": "ai-101-springboot (Llama, free)",
-    "description": "Local Llama endpoints only - every request here is free. Claude requests are in a separate collection, ai-101-springboot-claude-PAID.postman_collection.json, so running this one can never bill you.\n\nNeeds: `ollama serve` and the app running (`mvn spring-boot:run`).\n\nKept in sync with the controllers by PostmanCollectionSyncTest: `mvn test` fails if an endpoint is missing here or a request points at an endpoint that no longer exists.",
+    "description": "Local Llama endpoints only - every request here is free. Claude requests are in a separate collection, ai-101-springboot-claude-PAID.postman_collection.json, so running this one can never bill you.\n\nNeeds: `ollama serve` and the app running (`mvn spring-boot:run`).\n\nKept in sync with the controllers by PostmanCollectionSyncTest: `mvn test` fails if an endpoint is missing here or a request points at an endpoint that no longer exists.\n\nConversation memory: run the 'Conversation' requests in order. The first saves conversationId into a collection variable, the next ones use it.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:8080" }
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "conversationId",
+      "value": ""
+    }
   ],
   "event": [
     {
@@ -13,8 +20,8 @@
       "script": {
         "type": "text/javascript",
         "exec": [
-          "// Runs after every request in this collection.",
-          "if (pm.response.code === 200) {",
+          "// Runs after every request in this collection; only chat replies carry a model.",
+          "if (pm.response.code === 200 && pm.response.json().reply !== undefined) {",
           "    pm.test('Answered by Llama, not Claude', () => {",
           "        const model = pm.response.json().model;",
           "        pm.expect(model, 'model').to.be.a('string').and.not.empty;",
@@ -30,9 +37,26 @@
       "name": "Chat (default path -> Llama)",
       "request": {
         "method": "POST",
-        "header": [ { "key": "Content-Type", "value": "application/json" } ],
-        "body": { "mode": "raw", "raw": "{\n  \"message\": \"Give me one fun fact about the JVM.\"\n}" },
-        "url": { "raw": "{{baseUrl}}/api/chat", "host": [ "{{baseUrl}}" ], "path": [ "api", "chat" ] }
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"Give me one fun fact about the JVM.\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "chat"
+          ]
+        }
       },
       "event": [
         {
@@ -51,9 +75,27 @@
       "name": "Chat with tools (default path -> Llama)",
       "request": {
         "method": "POST",
-        "header": [ { "key": "Content-Type", "value": "application/json" } ],
-        "body": { "mode": "raw", "raw": "{\n  \"message\": \"What day of the week is it in Tokyo right now, and what is 1234.5 * 6789 / 3?\"\n}" },
-        "url": { "raw": "{{baseUrl}}/api/tools/chat", "host": [ "{{baseUrl}}" ], "path": [ "api", "tools", "chat" ] }
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"What day of the week is it in Tokyo right now, and what is 1234.5 * 6789 / 3?\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/tools/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "tools",
+            "chat"
+          ]
+        }
       },
       "event": [
         {
@@ -73,9 +115,27 @@
       "name": "Llama chat (explicit path)",
       "request": {
         "method": "POST",
-        "header": [ { "key": "Content-Type", "value": "application/json" } ],
-        "body": { "mode": "raw", "raw": "{\n  \"message\": \"In one sentence, what is Spring Boot?\"\n}" },
-        "url": { "raw": "{{baseUrl}}/api/llama/chat", "host": [ "{{baseUrl}}" ], "path": [ "api", "llama", "chat" ] }
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"In one sentence, what is Spring Boot?\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/llama/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "llama",
+            "chat"
+          ]
+        }
       },
       "event": [
         {
@@ -94,9 +154,28 @@
       "name": "Llama chat with tools (explicit path)",
       "request": {
         "method": "POST",
-        "header": [ { "key": "Content-Type", "value": "application/json" } ],
-        "body": { "mode": "raw", "raw": "{\n  \"message\": \"What is (17.5 + 4) ^ 2?\"\n}" },
-        "url": { "raw": "{{baseUrl}}/api/llama/tools/chat", "host": [ "{{baseUrl}}" ], "path": [ "api", "llama", "tools", "chat" ] }
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"What is (17.5 + 4) ^ 2?\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/llama/tools/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "llama",
+            "tools",
+            "chat"
+          ]
+        }
       },
       "event": [
         {
@@ -115,9 +194,26 @@
       "name": "Empty message -> 400",
       "request": {
         "method": "POST",
-        "header": [ { "key": "Content-Type", "value": "application/json" } ],
-        "body": { "mode": "raw", "raw": "{\n  \"message\": \"\"\n}" },
-        "url": { "raw": "{{baseUrl}}/api/chat", "host": [ "{{baseUrl}}" ], "path": [ "api", "chat" ] }
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "chat"
+          ]
+        }
       },
       "event": [
         {
@@ -127,6 +223,285 @@
             "exec": [
               "pm.test('Status 400', () => pm.response.to.have.status(400));",
               "pm.test('Explains the error', () => pm.expect(pm.response.json().error).to.include('message'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Conversation 1/2: start (tell it a name)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"My name is Sam. Please remember it.\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "const id = pm.response.json().conversationId;",
+              "pm.test('Returns a conversationId', () => pm.expect(id).to.be.a('string').and.not.empty);",
+              "pm.collectionVariables.set('conversationId', id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Conversation 2/2: continue (ask for the name)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"What is my name?\",\n  \"conversationId\": \"{{conversationId}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('Same conversation', () => pm.expect(pm.response.json().conversationId).to.eql(pm.collectionVariables.get('conversationId')));",
+              "// The model only knows the name because the app resent turn 1. Small models usually get this right, but not always.",
+              "pm.test('Remembers the name', () => pm.expect(pm.response.json().reply.toLowerCase()).to.include('sam'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Conversation: view stored history",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/llama/conversations/{{conversationId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "llama",
+            "conversations",
+            "{{conversationId}}"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('2 turns = 4 messages', () => pm.expect(pm.response.json().messageCount).to.eql(4));",
+              "pm.test('Starts with the first question', () => pm.expect(pm.response.json().messages[0].content).to.include('Sam'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Conversation on the wrong endpoint -> 400",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/tools/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "tools",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"What is my name?\",\n  \"conversationId\": \"{{conversationId}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 400', () => pm.response.to.have.status(400));",
+              "pm.test('Explains why', () => pm.expect(pm.response.json().error).to.include('started on'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Conversation: delete",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/llama/conversations/{{conversationId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "llama",
+            "conversations",
+            "{{conversationId}}"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Conversation: after delete -> 404",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/llama/conversations/{{conversationId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "llama",
+            "conversations",
+            "{{conversationId}}"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 404', () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Unknown conversationId -> 404",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"Hi\",\n  \"conversationId\": \"does-not-exist\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 404', () => pm.response.to.have.status(404));",
+              "pm.test('Explains why', () => pm.expect(pm.response.json().error).to.include('not found'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Conversations: delete all",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/llama/conversations",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "llama",
+            "conversations"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('Says how many were deleted', () => pm.expect(pm.response.json().deleted).to.be.a('number'));"
             ]
           }
         }

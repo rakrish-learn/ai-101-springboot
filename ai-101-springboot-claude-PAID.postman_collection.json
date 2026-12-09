@@ -1,11 +1,18 @@
 {
   "info": {
     "name": "ai-101-springboot - Claude (PAID)",
-    "description": "PAID: every request in this collection calls the Claude API and is billed to your Anthropic account. Kept separate from the free Llama collection on purpose.\n\nNeeds: the app running (`mvn spring-boot:run`) with ANTHROPIC_API_KEY set (or `ant auth login`).\n\nKept in sync with the controllers by PostmanCollectionSyncTest.",
+    "description": "PAID: every request in this collection calls the Claude API and is billed to your Anthropic account. Kept separate from the free Llama collection on purpose.\n\nNeeds: the app running (`mvn spring-boot:run`) with ANTHROPIC_API_KEY set (or `ant auth login`).\n\nKept in sync with the controllers by PostmanCollectionSyncTest.\n\nThe two 'view' and 'delete' conversation requests are free: they only read the app's memory and never call Claude.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:8080" }
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "claudeConversationId",
+      "value": ""
+    }
   ],
   "event": [
     {
@@ -13,7 +20,7 @@
       "script": {
         "type": "text/javascript",
         "exec": [
-          "if (pm.response.code === 200) {",
+          "if (pm.response.code === 200 && pm.response.json().reply !== undefined) {",
           "    pm.test('Answered by Claude', () => pm.expect(pm.response.json().model).to.match(/^claude-/));",
           "}"
         ]
@@ -25,9 +32,27 @@
       "name": "Claude chat (PAID)",
       "request": {
         "method": "POST",
-        "header": [ { "key": "Content-Type", "value": "application/json" } ],
-        "body": { "mode": "raw", "raw": "{\n  \"message\": \"Give me one fun fact about the JVM.\"\n}" },
-        "url": { "raw": "{{baseUrl}}/api/claude/chat", "host": [ "{{baseUrl}}" ], "path": [ "api", "claude", "chat" ] }
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"Give me one fun fact about the JVM.\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/claude/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "claude",
+            "chat"
+          ]
+        }
       },
       "event": [
         {
@@ -46,9 +71,28 @@
       "name": "Claude chat with tools (PAID)",
       "request": {
         "method": "POST",
-        "header": [ { "key": "Content-Type", "value": "application/json" } ],
-        "body": { "mode": "raw", "raw": "{\n  \"message\": \"What day of the week is it in Tokyo right now, and what is 1234.5 * 6789 / 3?\"\n}" },
-        "url": { "raw": "{{baseUrl}}/api/claude/tools/chat", "host": [ "{{baseUrl}}" ], "path": [ "api", "claude", "tools", "chat" ] }
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"What day of the week is it in Tokyo right now, and what is 1234.5 * 6789 / 3?\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/claude/tools/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "claude",
+            "tools",
+            "chat"
+          ]
+        }
       },
       "event": [
         {
@@ -58,6 +102,175 @@
             "exec": [
               "pm.test('Status 200', () => pm.response.to.have.status(200));",
               "pm.test('Lists tool calls', () => pm.expect(pm.response.json().toolCalls).to.be.an('array'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Claude conversation 1/2 (PAID)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/claude/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "claude",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"My name is Sam. Please remember it.\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('claudeConversationId', pm.response.json().conversationId);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Claude conversation 2/2 (PAID)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/claude/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "claude",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"What is my name?\",\n  \"conversationId\": \"{{claudeConversationId}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('Remembers the name', () => pm.expect(pm.response.json().reply.toLowerCase()).to.include('sam'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Claude conversation: view (free)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/claude/conversations/{{claudeConversationId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "claude",
+            "conversations",
+            "{{claudeConversationId}}"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('2 turns = 4 messages', () => pm.expect(pm.response.json().messageCount).to.eql(4));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Claude conversation: delete (free)",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/claude/conversations/{{claudeConversationId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "claude",
+            "conversations",
+            "{{claudeConversationId}}"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Claude conversations: delete all (free)",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/claude/conversations",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "claude",
+            "conversations"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('Says how many were deleted', () => pm.expect(pm.response.json().deleted).to.be.a('number'));"
             ]
           }
         }

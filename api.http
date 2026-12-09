@@ -32,6 +32,36 @@ Content-Type: application/json
   "message": ""
 }
 
+### ---------- Conversation memory (free, run in order) ----------
+
+### Conversation 1/2: start - the response's conversationId is saved for the next requests
+POST http://localhost:8080/api/chat
+Content-Type: application/json
+
+{
+  "message": "My name is Sam. Please remember it."
+}
+
+> {% client.global.set("conversationId", response.body.conversationId); %}
+
+### Conversation 2/2: continue - the app resends turn 1, so the model can answer
+POST http://localhost:8080/api/chat
+Content-Type: application/json
+
+{
+  "message": "What is my name?",
+  "conversationId": "{{conversationId}}"
+}
+
+### View the stored history (exactly what the model gets next turn)
+GET http://localhost:8080/api/llama/conversations/{{conversationId}}
+
+### Forget the conversation -> 204, then the GET above returns 404
+DELETE http://localhost:8080/api/llama/conversations/{{conversationId}}
+
+### Forget ALL local conversations -> {"deleted": n}
+DELETE http://localhost:8080/api/llama/conversations
+
 ### ---------- Claude (PAID - every request is billed) ----------
 
 ### Chat - Claude
