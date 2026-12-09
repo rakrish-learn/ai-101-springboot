@@ -24,6 +24,7 @@ are in [concepts.md](concepts.md).
 - **Traffic logging:** every request and response to the model, with token counts (`ai.trace` logger)
 - **Cost limits:** max tool rounds and max output tokens, with the reason for each value
 - Postman collections, with Claude in a separate PAID collection, kept in sync by a test
+- **Continuous integration:** GitHub Actions runs all tests on every push
 
 ## AI-101: building AI apps
 
@@ -70,7 +71,7 @@ are in [concepts.md](concepts.md).
 
 | # | Step | What you learn | Status |
 |---|---|---|---|
-| 15 | **Production basics** | Streaming responses, retries and rate limits, caching (including Claude prompt caching), model routing and fallback, CI, Docker, a simple chat web page | ⬜ |
+| 15 | **Production basics** | Streaming responses, retries and rate limits, caching (including Claude prompt caching), model routing and fallback, Docker, a simple chat web page (CI is already set up) | ⬜ |
 
 **Topics spread across steps:**
 - **Reasoning:** chain-of-thought (2), thinking models (5), measuring it (9), reason + act (13).

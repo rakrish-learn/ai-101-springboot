@@ -1,5 +1,7 @@
 # ai-101-springboot
 
+[![build](https://github.com/rakrish-learn/ai-101-springboot/actions/workflows/build.yml/badge.svg)](https://github.com/rakrish-learn/ai-101-springboot/actions/workflows/build.yml)
+
 Spring Boot 4 chat app with two model providers:
 
 - **Local Llama** through [Ollama](https://ollama.com): the default, free per call
@@ -318,6 +320,8 @@ requests cost much less. If a loop hits the limit, the request returns **422** w
 mvn test
 ```
 Free. Ollama and Claude are both replaced with fakes, so no model or network is needed.
+The same tests run on GitHub on every push (`.github/workflows/build.yml`); the badge at the top
+shows the latest result.
 `PostmanCollectionSyncTest` also checks that the Postman collections match the endpoints (see [Postman](#postman)).
 
 ## License
