@@ -87,6 +87,26 @@ class LlamaToolChatServiceTest {
     }
 
     @Test
+    void stopsAModelThatNeverStopsAskingForTools() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://ollama.test");
+        MockRestServiceServer stuckOllama = MockRestServiceServer.bindTo(builder).build();
+        var limited = new LlamaToolChatService(new OllamaClient(builder.build(), "llama3.1:8b"),
+                List.of(new CalculatorTool()), 2);
+        // The model asks for a tool every time. 2 tool rounds + 1 final try = exactly 3 calls, then stop.
+        stuckOllama.expect(org.springframework.test.web.client.ExpectedCount.times(3),
+                        requestTo("http://ollama.test/api/chat"))
+                .andRespond(withSuccess("""
+                        {"message":{"role":"assistant","content":"",
+                         "tool_calls":[{"function":{"name":"calculate","arguments":{"expression":"1 + 1"}}}]}}
+                        """, MediaType.APPLICATION_JSON));
+
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> limited.ask("loop forever"));
+
+        assertTrue(e.getMessage().contains("after 2 tool rounds (3 model calls)"), e.getMessage());
+        stuckOllama.verify(); // exactly 3 calls, no more
+    }
+
+    @Test
     void plainChatSendsNoTools() {
         ollama.expect(requestTo("http://ollama.test/api/chat"))
                 .andExpect(jsonPath("$.tools").doesNotExist())

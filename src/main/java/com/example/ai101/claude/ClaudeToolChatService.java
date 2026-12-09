@@ -33,7 +33,7 @@ public class ClaudeToolChatService {
                          List<AgentTool> tools,
                          @Value("${claude.model}") String model,
                          @Value("${claude.max-tokens}") long maxTokens,
-                         @Value("${claude.max-tool-rounds:10}") int maxToolRounds) {
+                         @Value("${claude.max-tool-rounds:3}") int maxToolRounds) {
         this.client = client;
         this.model = model;
         this.maxTokens = maxTokens;
@@ -87,7 +87,8 @@ public class ClaudeToolChatService {
             params.addUserMessageOfContentBlockParams(results);
         }
 
-        throw new IllegalStateException("Gave up after " + maxToolRounds + " rounds of tool calls.");
+        throw new IllegalStateException("Gave up: the model still wanted tools after " + maxToolRounds
+                + " tool rounds (" + (maxToolRounds + 1) + " model calls). Limit: claude.max-tool-rounds.");
     }
 
     @SuppressWarnings("unchecked")

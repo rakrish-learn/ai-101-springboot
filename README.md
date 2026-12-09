@@ -205,6 +205,18 @@ In `src/main/resources/application.properties`:
   `llama3.1:70b`), `ollama.base-url`, `ollama.timeout`
 - **Claude:** `claude.model`, `claude.max-tokens`
 - **Both:** `*.max-tool-rounds`
+
+Limits that protect cost and time (the reason for each value is also in `application.properties`):
+
+| Setting | Value | Why |
+|---|---|---|
+| `claude.max-tokens` | 2000 | Longest reply per call. Output tokens cost 5× input, so this is the main cost cap. A reply that hits it is cut off (`stop_reason: max_tokens`). |
+| `claude.max-tool-rounds` | 3 | Each round is a paid call, plus one final call: at most 4 calls. Claude can ask for several tools in one round, so most questions need 1 round. More usually means it's stuck. |
+| `ollama.max-tool-rounds` | 5 | Free, but small local models sometimes repeat a tool call, and each round takes seconds. |
+
+Worst case on Haiku with these limits: 4 calls × 2,000 output tokens ≈ $0.004 per request. Normal
+requests cost much less. If a loop hits the limit, the request returns **422** with
+"Gave up: the model still wanted tools after N tool rounds".
 - **Logging:** `logging.level.ai.trace`, `ai.trace.max-json-chars` (see
   [Seeing what's sent to the model](#seeing-whats-sent-to-the-model))
 

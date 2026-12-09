@@ -28,7 +28,7 @@ public class LlamaToolChatService {
 
     public LlamaToolChatService(OllamaClient ollama,
                                 List<AgentTool> tools,
-                                @Value("${ollama.max-tool-rounds:10}") int maxToolRounds) {
+                                @Value("${ollama.max-tool-rounds:5}") int maxToolRounds) {
         this.ollama = ollama;
         this.maxToolRounds = maxToolRounds;
         this.tools = tools.stream().collect(Collectors.toMap(AgentTool::name, Function.identity()));
@@ -57,7 +57,8 @@ public class LlamaToolChatService {
             }
         }
 
-        throw new IllegalStateException("Gave up after " + maxToolRounds + " rounds of tool calls.");
+        throw new IllegalStateException("Gave up: the model still wanted tools after " + maxToolRounds
+                + " tool rounds (" + (maxToolRounds + 1) + " model calls). Limit: ollama.max-tool-rounds.");
     }
 
     public String model() {
