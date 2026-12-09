@@ -1,5 +1,6 @@
 package com.example.ai101.ollama;
 
+import com.example.ai101.api.ChatApi.ChatRequest;
 import com.example.ai101.api.ToolAnswer;
 import com.example.ai101.conversation.Conversation;
 import com.example.ai101.conversation.ConversationStore;
@@ -39,10 +40,12 @@ public class OllamaToolChatService {
         this.maxToolRounds = maxToolRounds;
     }
 
-    /** One turn. {@code conversationId} null starts a new conversation. */
-    public ToolAnswer ask(String prompt, String conversationId) {
+    /** One turn. No conversationId starts a new conversation. */
+    public ToolAnswer ask(ChatRequest request) {
+        String prompt = request.requireMessage();
         AiTrace.log.info("user: {}", AiTrace.preview(prompt));
-        Conversation<Map<String, Object>> conversation = conversations.startOrContinue(conversationId, "tools");
+        Conversation<Map<String, Object>> conversation =
+                conversations.startOrContinue(request.conversationId(), "tools", request.system());
         try {
             // Start from the stored history: this is the whole of the model's "memory".
             List<Map<String, Object>> messages = new ArrayList<>(conversation.messages());
@@ -52,7 +55,7 @@ public class OllamaToolChatService {
 
             for (int round = 0; round <= maxToolRounds; round++) {
                 AiTrace.log.info("round {}", round + 1);
-                OllamaClient.OllamaMessage reply = ollama.chat(messages, toolDefinitions);
+                OllamaClient.OllamaMessage reply = ollama.chat(conversation.systemPrompt(), messages, toolDefinitions, request.options());
                 messages.add(reply.toRequest());
 
                 // No tool calls: this is the final answer.

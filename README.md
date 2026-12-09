@@ -8,6 +8,9 @@ Spring Boot 4 chat app with two model providers:
 - **Claude** through the official [Anthropic Java SDK](https://github.com/anthropics/anthropic-sdk-java):
   used only when the URL names it, billed per call
 
+Built so far: chat with conversation memory, tool calling, system prompts, sampling options and
+prompt templates, with every request to the model visible in the log.
+
 This project is a step-by-step way to learn AI engineering:
 - **[docs/ROADMAP.md](docs/ROADMAP.md):** the plan, step by step, with status
 - **[docs/concepts.md](docs/concepts.md):** learning notes for each concept, with Python equivalents
@@ -29,9 +32,13 @@ The model is chosen by the URL path:
 | `DELETE /api/llama/conversations` (all) | - | - | free |
 | `GET` / `DELETE /api/claude/conversations/{id}` | - | - | free (no Claude call) |
 | `DELETE /api/claude/conversations` (all) | - | - | free (no Claude call) |
+| `GET /api/prompts` | - | - | free (lists the templates) |
+| `POST /api/prompts/{name}` | Llama | no | free |
 
-Request body: `{"message": "...", "conversationId": "..."}`, where `conversationId` is optional (see
-[Conversation memory](#conversation-memory)). Responses include `model`, so you can always see which
+Request body: `{"message": "...", "conversationId": "...", "system": "...", "options": {...}}`. Only
+`message` is required. `conversationId` continues a conversation (see
+[Conversation memory](#conversation-memory)); `system` and `options` are explained in
+[Prompt engineering](#prompt-engineering). Responses include `model`, so you can always see which
 model answered, and the `conversationId` to continue with:
 
 ```json
@@ -39,9 +46,9 @@ model answered, and the `conversationId` to continue with:
 {"model":"llama3.1:8b","reply":"...","toolCalls":[{"name":"calculate","input":{...},"output":"...","error":false}],"conversationId":"..."}
 ```
 
-Errors: **400** bad input or a conversation used on the wrong endpoint, **404** unknown or expired
-conversation, **409** conversation busy with another request, **422** model refused or the tool loop
-gave up.
+Errors: **400** bad input, a conversation used on the wrong endpoint or with a different system prompt,
+or `options` sent to Claude; **404** unknown or expired conversation, or unknown prompt template;
+**409** conversation busy with another request; **422** model refused or the tool loop gave up.
 
 If Ollama isn't running, Llama endpoints return **503**. They never fall back to Claude.
 
@@ -127,6 +134,86 @@ Rules:
   the app restarts. Storing them in Redis or a database is a later topic; the code depends on the
   `ConversationStore` interface, so only a new implementation would be needed.
 
+## Prompt engineering
+
+The same model answers very differently depending on how you ask. Three controls:
+
+### System prompt: who the model is and how it answers
+
+The system prompt holds standing instructions, sent with every call. Choose one with `system` when a
+conversation starts:
+
+```sh
+curl -s localhost:8080/api/chat -H 'Content-Type: application/json' \
+  -d '{"message":"What is a JVM?","system":"You are a pirate. Answer in pirate speak, in two sentences."}'
+# "Arrr, ye landlubber, be askin' about a JVM, eh? It be a Java Virtual Machine, a swashbucklin'
+#  piece o' software that lets ye run Java code on any ship... er, computer that's got it installed, savvy?"
+```
+
+- Leave `system` out for the default, `chat.system-prompt` ("You are a helpful assistant. Answer
+  clearly and briefly."). Send `"system": ""` for no system prompt at all.
+- **Fixed per conversation.** Later turns keep it: leave `system` out, or send the same text. A
+  different one returns **400**; start a new conversation instead. `GET` the conversation to see it.
+- **Not part of the history.** It's stored separately, sent first on every call, and never dropped by
+  the history limit.
+- **Providers place it differently.** Ollama takes it as the first message, with `role: "system"`.
+  Claude takes it as a separate top-level `system` field. The traffic log shows both.
+- **Instructions can fade.** In a real run the pirate kept talking like a pirate on turn 2, but
+  ignored "in two sentences". Small models follow some instructions more reliably than others.
+
+### Sampling options: how random the answer is (local models only)
+
+```json
+{"message": "Invent a name for a coffee shop.", "options": {"temperature": 0, "seed": 42}}
+```
+
+| Option | Range | Effect |
+|---|---|---|
+| `temperature` | 0 to 2 | 0 = always the most likely word: focused and repeatable. Higher = more varied, and more likely to go wrong. |
+| `top_p` | above 0, up to 1 | Only the most likely words, up to this total probability, are candidates. Usually change this *or* temperature. |
+| `seed` | any number | Same seed + same prompt + same settings = the same answer |
+
+All are optional. With `temperature: 0` and `seed: 42`, the request above gave "Brewed Awakening Co."
+twice in a row. A value out of range returns **400**.
+
+**Claude doesn't take them.** Current Claude models reject `temperature`, `top_p` and `top_k` (the API
+returns 400). Its replacement is *effort*, which sets how much the model thinks rather than how random
+it is. So `options` on a Claude endpoint returns **400** right away, before any paid call.
+
+### Prompt templates: prompts kept as files
+
+Templates live in `src/main/resources/prompts/` as text files with `{{placeholders}}`. The leading `#`
+lines describe the template. `GET /api/prompts` lists them; `POST /api/prompts/{name}` fills one in
+and sends it to the local model. Each run is on its own (no conversation), and the response shows
+the exact prompt that was sent:
+
+```sh
+curl -s localhost:8080/api/prompts/explain -H 'Content-Type: application/json' \
+  -d '{"values":{"topic":"how a computer remembers things","audience":"a 12-year-old"}}'
+# {"template":"explain","model":"llama3.1:8b","system":"You are a helpful assistant...",
+#  "prompt":"Explain how a computer remembers things to a 12-year-old. Use at most five sentences.",
+#  "reply":"..."}
+```
+
+The body can also have `system` and `options`. A missing value returns **400** naming it; an unknown
+template returns **404**. The templates come in pairs, to compare techniques on the same input:
+
+| Technique | Templates | What it shows |
+|---|---|---|
+| Zero-shot vs **few-shot** | `classify-sentiment` vs `classify-sentiment-few-shot` | Worked examples show the exact answer format, and the model copies it |
+| Direct vs **chain of thought** | `solve` vs `solve-step-by-step` | Reasoning written out first: often more accurate on multi-step problems, but slower and more tokens |
+| **Audience** | `explain` with different `audience` values | The same topic for a 12-year-old or an engineer |
+| **Output format** | `summarize` with different `format` values | Bullet points, one sentence, a table |
+
+Real results with `llama3.1:8b`, so you know what to expect. On a mixed review, zero-shot answered
+"Mixed." and few-shot "mixed": both right, and few-shot matched the label format exactly. The default
+system prompt ("answer briefly") already keeps the zero-shot answer short; try `"system": ""` to see
+the difference. On the bat-and-ball puzzle both `solve` versions answered $0.05 (correct), and the
+step-by-step one showed six steps of working. The differences grow with harder problems and smaller
+models.
+
+To add a template, add a `.txt` file to `src/main/resources/prompts/` and restart the app.
+
 ## Seeing what's sent to the model
 
 Every call to a model is logged to the console (the IDE's Run window), step by step. One
@@ -186,8 +273,8 @@ Collection Runner shows pass/fail.
 
 | File | Contents | Cost |
 |---|---|---|
-| `ai-101-springboot.postman_collection.json` | Llama endpoints, plus the empty-message 400 check | free |
-| `ai-101-springboot-claude-PAID.postman_collection.json` | Claude endpoints | **paid**, every request is billed |
+| `ai-101-springboot.postman_collection.json` | Llama endpoints, conversations, system prompts, options, prompt templates, and the error checks | free |
+| `ai-101-springboot-claude-PAID.postman_collection.json` | Claude endpoints | **paid**, every request is billed (except the ones marked free) |
 
 The Claude requests are in their own collection, so running the free one can never call Claude.
 Both use a `baseUrl` variable (default `http://localhost:8080`).
@@ -209,6 +296,7 @@ com.example.ai101
 ├── conversation/   conversation memory: store interface + in-memory store  (shared)
 ├── tools/          the tools, and ToolRunner that runs them                (shared)
 ├── trace/          model traffic logging, request ids                      (shared)
+├── prompts/        prompt templates and /api/prompts                     (local models)
 ├── ollama/         local models through Ollama (the default, free)
 └── claude/         Claude through the Anthropic SDK (only on /api/claude, paid)
 ```
@@ -233,6 +321,7 @@ The Claude path is the same shape: `ClaudeController` → `ClaudeToolChatService
 |---|---|
 | `Ai101Application` | Spring Boot entry point |
 | `api/ChatApi` | HTTP request/response records, shared by both providers |
+| `api/ModelOptions` | Sampling settings (temperature, top_p, seed) for local models |
 | `api/ChatAnswer`, `api/ToolAnswer` | What the chat services return to the controllers |
 | `api/ApiExceptionHandler` | Common errors: 400, 404, 409, 422 |
 | `ollama/OllamaController` | `/api/chat`, `/api/tools/chat`, `/api/llama/...` (the URLs keep "llama", the default model) |
@@ -246,8 +335,10 @@ The Claude path is the same shape: `ClaudeController` → `ClaudeToolChatService
 | `claude/ClaudeConfig` | Anthropic SDK client, conversation store |
 | `claude/ClaudeExceptionHandler` | Claude API errors: bad API key → 502, rate limited → 429, other API errors → 502 |
 | `claude/ClaudeTrace`, `claude/ClaudeReplies` | Claude traffic logging; reading reply text |
-| `conversation/ConversationStore` | Interface: start or continue, save, release, find, delete |
+| `conversation/ConversationStore` | Interface: start or continue, save, release, find, delete. A conversation keeps its system prompt. |
 | `conversation/InMemoryConversationStore` | The implementation: limits, trimming, expiry |
+| `prompts/PromptController` | `/api/prompts`: list templates, fill one in and send it to the local model |
+| `prompts/PromptTemplates`, `prompts/PromptTemplate` | Reads the template files; fills in placeholders |
 | `tools/AgentTool` | Interface every tool implements |
 | `tools/ToolRunner` | Runs a requested tool; any problem becomes an error result for the model |
 | `tools/CalculatorTool`, `tools/CurrentTimeTool` | The built-in tools |
@@ -296,7 +387,7 @@ In `src/main/resources/application.properties`:
 - **Llama:** `ollama.model` (any Ollama model with tool support, e.g. `llama3.1:8b`,
   `llama3.1:70b`), `ollama.base-url`, `ollama.timeout`
 - **Claude:** `claude.model`, `claude.max-tokens`
-- **Both:** `*.max-tool-rounds`
+- **Both:** `*.max-tool-rounds`, `chat.system-prompt` (the default system prompt; empty = none)
 
 Limits that protect cost and time (the reason for each value is also in `application.properties`):
 

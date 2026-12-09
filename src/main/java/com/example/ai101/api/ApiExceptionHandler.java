@@ -2,6 +2,7 @@ package com.example.ai101.api;
 
 import com.example.ai101.conversation.ConversationBusyException;
 import com.example.ai101.conversation.ConversationNotFoundException;
+import com.example.ai101.prompts.PromptTemplateNotFoundException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -9,8 +10,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import java.util.Map;
 
 /**
- * Errors common to every model: 400 bad input (also a conversation used on the wrong endpoint),
- * 404 unknown conversation, 409 conversation busy, 422 model refused or tool loop gave up.
+ * Errors common to every model: 400 bad input (also a conversation used on the wrong endpoint, or with a
+ * different system prompt), 404 unknown conversation or prompt template, 409 conversation busy, 422 model refused or tool loop gave up.
  * Provider-specific errors are handled next to their provider:
  * claude/ClaudeExceptionHandler and ollama/OllamaExceptionHandler.
  */
@@ -24,6 +25,11 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(ConversationNotFoundException.class)
     public ResponseEntity<Map<String, String>> notFound(ConversationNotFoundException e) {
+        return ResponseEntity.status(404).body(Map.of("error", e.getMessage()));
+    }
+
+    @ExceptionHandler(PromptTemplateNotFoundException.class)
+    public ResponseEntity<Map<String, String>> noTemplate(PromptTemplateNotFoundException e) {
         return ResponseEntity.status(404).body(Map.of("error", e.getMessage()));
     }
 

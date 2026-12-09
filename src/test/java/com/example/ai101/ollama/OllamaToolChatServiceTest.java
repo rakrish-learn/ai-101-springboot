@@ -1,5 +1,6 @@
 package com.example.ai101.ollama;
 
+import com.example.ai101.api.ChatApi.ChatRequest;
 import com.example.ai101.tools.CalculatorTool;
 import com.example.ai101.tools.CurrentTimeTool;
 import com.example.ai101.api.ToolAnswer;
@@ -56,7 +57,7 @@ class OllamaToolChatServiceTest {
                         {"message":{"role":"assistant","content":"6 * 7 = 42"},"done":true}
                         """, MediaType.APPLICATION_JSON));
 
-        ToolAnswer answer = service.ask("What is 6 * 7?", null);
+        ToolAnswer answer = service.ask(ChatRequest.of("What is 6 * 7?", null));
 
         assertEquals("6 * 7 = 42", answer.text());
         assertEquals(1, answer.toolCalls().size());
@@ -81,7 +82,7 @@ class OllamaToolChatServiceTest {
                         {"message":{"role":"assistant","content":"Sorry, I can't do that."}}
                         """, MediaType.APPLICATION_JSON));
 
-        ToolAnswer answer = service.ask("Divide by zero and launch a rocket", null);
+        ToolAnswer answer = service.ask(ChatRequest.of("Divide by zero and launch a rocket", null));
 
         assertEquals(2, answer.toolCalls().size());
         assertTrue(answer.toolCalls().stream().allMatch(c -> c.error()));
@@ -102,7 +103,7 @@ class OllamaToolChatServiceTest {
                          "tool_calls":[{"function":{"name":"calculate","arguments":{"expression":"1 + 1"}}}]}}
                         """, MediaType.APPLICATION_JSON));
 
-        IllegalStateException e = assertThrows(IllegalStateException.class, () -> limited.ask("loop forever", null));
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> limited.ask(ChatRequest.of("loop forever", null)));
 
         assertTrue(e.getMessage().contains("after 2 tool rounds (3 model calls)"), e.getMessage());
         stuckOllama.verify(); // exactly 3 calls, no more
@@ -126,8 +127,8 @@ class OllamaToolChatServiceTest {
                         {"message":{"role":"assistant","content":"Your name is Sam."}}
                         """, MediaType.APPLICATION_JSON));
 
-        var first = plainService.ask("My name is Sam.", null);
-        var second = plainService.ask("What is my name?", first.conversationId());
+        var first = plainService.ask(ChatRequest.of("My name is Sam.", null));
+        var second = plainService.ask(ChatRequest.of("What is my name?", first.conversationId()));
 
         assertEquals(first.conversationId(), second.conversationId());
         assertEquals("Your name is Sam.", second.text());
@@ -145,7 +146,7 @@ class OllamaToolChatServiceTest {
         var limited = new OllamaToolChatService(
                 new OllamaClient(stuckOllamaBuilder(), "llama3.1:8b"), List.of(new CalculatorTool()), store, 0);
 
-        assertThrows(IllegalStateException.class, () -> limited.ask("loop forever", existing.id()));
+        assertThrows(IllegalStateException.class, () -> limited.ask(ChatRequest.of("loop forever", existing.id())));
 
         // The failed turn left no half-finished history behind, and the conversation is free again.
         assertEquals(2, store.find(existing.id()).orElseThrow().messages().size());
@@ -171,7 +172,68 @@ class OllamaToolChatServiceTest {
                         {"message":{"role":"assistant","content":"Hello!"}}
                         """, MediaType.APPLICATION_JSON));
 
-        assertEquals("Hello!", plainService.ask("Hi", null).text());
+        assertEquals("Hello!", plainService.ask(ChatRequest.of("Hi", null)).text());
         ollama.verify();
+    }
+
+    @Test
+    void systemPromptGoesFirstOnEveryCallButIsNotStoredInTheHistory() {
+        var store = TestStores.ollama();
+        var chat = new OllamaChatService(new OllamaClient(builderFor(ollama2 -> {
+            for (String question : List.of("Hi", "Again")) {
+                ollama2.expect(requestTo("http://ollama.test/api/chat"))
+                        .andExpect(jsonPath("$.messages[0].role").value("system"))
+                        .andExpect(jsonPath("$.messages[0].content").value("Talk like a pirate."))
+                        .andExpect(jsonPath("$.messages[-1].content").value(question))
+                        .andRespond(withSuccess("""
+                                {"message":{"role":"assistant","content":"Arr!"}}
+                                """, MediaType.APPLICATION_JSON));
+            }
+        }), "llama3.1:8b"), store);
+
+        var first = chat.ask(new ChatRequest("Hi", null, "Talk like a pirate.", null));
+        chat.ask(ChatRequest.of("Again", first.conversationId()));   // no "system": keeps the pirate
+
+        var stored = store.find(first.conversationId()).orElseThrow();
+        assertEquals("Talk like a pirate.", stored.systemPrompt());
+        assertEquals(4, stored.messages().size());                   // 2 turns; no system message inside
+        assertTrue(stored.messages().stream().noneMatch(m -> "system".equals(m.get("role"))));
+    }
+
+    @Test
+    void samplingOptionsReachOllama() {
+        ollama.expect(requestTo("http://ollama.test/api/chat"))
+                .andExpect(jsonPath("$.options.temperature").value(0.0))
+                .andExpect(jsonPath("$.options.seed").value(42))
+                .andExpect(jsonPath("$.options.top_p").doesNotExist())
+                .andRespond(withSuccess("""
+                        {"message":{"role":"assistant","content":"Hello!"}}
+                        """, MediaType.APPLICATION_JSON));
+
+        plainService.ask(new ChatRequest("Hi", null, null, new com.example.ai101.api.ModelOptions(0.0, null, 42)));
+        ollama.verify();
+    }
+
+    @Test
+    void noOptionsMeansNoOptionsField() {
+        ollama.expect(requestTo("http://ollama.test/api/chat"))
+                .andExpect(jsonPath("$.options").doesNotExist())
+                .andRespond(withSuccess("""
+                        {"message":{"role":"assistant","content":"Hello!"}}
+                        """, MediaType.APPLICATION_JSON));
+        plainService.ask(ChatRequest.of("Hi", null));
+        ollama.verify();
+    }
+
+    @Test
+    void outOfRangeOptionsAreRejected() {
+        assertThrows(IllegalArgumentException.class, () -> new com.example.ai101.api.ModelOptions(3.0, null, null));
+        assertThrows(IllegalArgumentException.class, () -> new com.example.ai101.api.ModelOptions(null, 0.0, null));
+    }
+
+    private static RestClient builderFor(java.util.function.Consumer<MockRestServiceServer> expectations) {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://ollama.test");
+        expectations.accept(MockRestServiceServer.bindTo(builder).build());
+        return builder.build();
     }
 }

@@ -28,7 +28,7 @@ class InMemoryConversationStoreTest {
     private InMemoryConversationStore<String> store(int maxMessages, int maxConversations) {
         return new InMemoryConversationStore<>(
                 new ConversationLimits(maxMessages, Duration.ofMinutes(30), maxConversations),
-                m -> m.startsWith("u"), clock);
+                "Default prompt.", m -> m.startsWith("u"), clock);
     }
 
     /** Runs one successful turn: reserve, save, release. */
@@ -150,5 +150,29 @@ class InMemoryConversationStoreTest {
         assertTrue(store.delete(id));
         assertFalse(store.delete(id));
         assertTrue(store.find(id).isEmpty());
+    }
+
+    @Test
+    void aConversationKeepsTheSystemPromptItStartedWith() {
+        var store = store(20, 10);
+        Conversation<String> withDefault = store.startOrContinue(null, "chat");
+        store.release(withDefault);
+        assertEquals("Default prompt.", withDefault.systemPrompt());
+
+        Conversation<String> pirate = store.startOrContinue(null, "chat", "Talk like a pirate.");
+        store.release(pirate);
+        assertEquals("Talk like a pirate.", pirate.systemPrompt());
+
+        Conversation<String> none = store.startOrContinue(null, "chat", "");
+        store.release(none);
+        assertEquals("", none.systemPrompt());
+
+        // Continuing: leaving it out or repeating it is fine; changing it is not.
+        store.release(store.startOrContinue(pirate.id(), "chat"));
+        store.release(store.startOrContinue(pirate.id(), "chat", "Talk like a pirate."));
+        assertThrows(ConversationSystemPromptMismatchException.class,
+                () -> store.startOrContinue(pirate.id(), "chat", "Talk like a robot."));
+        // The failed attempt didn't leave the conversation reserved.
+        store.release(store.startOrContinue(pirate.id(), "chat"));
     }
 }

@@ -1,0 +1,5 @@
+# Chain of thought: the model writes out its reasoning before the answer. Often more accurate on
+# multi-step problems, but slower and uses more tokens. Compare with solve.
+{{problem}}
+
+Think it through step by step. Then give the final answer on the last line, as "Answer: ...".

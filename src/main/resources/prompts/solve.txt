@@ -1,0 +1,6 @@
+# Direct answer: the model must answer at once, with no room to reason. Compare with solve-step-by-step
+# on a tricky problem, e.g. "A bat and a ball cost $1.10 in total. The bat costs $1.00 more than the ball.
+# How much does the ball cost?"
+{{problem}}
+
+Reply with the final answer only, no explanation.

@@ -17,7 +17,8 @@ final class ClaudeTrace {
 
     static void request(MessageCreateParams params, int toolCount) {
         AiTrace.modelCall();
-        AiTrace.log.info("→ claude {}: {} message(s){}", params.model().asString(), params.messages().size(),
+        AiTrace.log.info("→ claude {}: {} message(s){}{}", params.model().asString(), params.messages().size(),
+                params.system().isPresent() ? " + system prompt" : "",
                 toolCount > 0 ? ", " + toolCount + " tool(s)" : "");
         AiTrace.debugJson("claude request JSON:", () -> json(params._body()));
     }

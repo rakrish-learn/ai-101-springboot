@@ -1,5 +1,6 @@
 package com.example.ai101.trace;
 
+import com.example.ai101.api.ChatApi.ChatRequest;
 import com.example.ai101.ollama.OllamaChatService;
 import com.example.ai101.ollama.OllamaController;
 import com.example.ai101.ollama.OllamaToolChatService;
@@ -58,7 +59,7 @@ class TraceLoggingTest {
                 {"message":{"role":"assistant","content":"6 * 7 = 42"},"prompt_eval_count":245,"prompt_eval_cached_count":210,"eval_count":9}
                 """, MediaType.APPLICATION_JSON));
 
-        service.ask("What is 6 * 7?", null);
+        service.ask(ChatRequest.of("What is 6 * 7?", null));
 
         String log = output.getAll();
         assertTrue(log.contains("user: \"What is 6 * 7?\""), log);
@@ -80,7 +81,7 @@ class TraceLoggingTest {
         OllamaChatService llama = mock(OllamaChatService.class);
         String[] idDuringRequest = new String[1];
         when(llama.model()).thenReturn("llama3.1:8b");
-        when(llama.ask(anyString(), any())).thenAnswer(inv -> {
+        when(llama.ask(any())).thenAnswer(inv -> {
             idDuringRequest[0] = MDC.get("reqId");
             AiTrace.modelCall();
             return new com.example.ai101.api.ChatAnswer("hi", "c1");

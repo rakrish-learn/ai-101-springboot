@@ -7,6 +7,7 @@ import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.MessageParam;
 import com.anthropic.models.messages.StopReason;
 import com.anthropic.models.messages.ToolResultBlockParam;
+import com.example.ai101.api.ChatApi.ChatRequest;
 import com.example.ai101.api.ToolAnswer;
 import com.example.ai101.conversation.Conversation;
 import com.example.ai101.conversation.ConversationStore;
@@ -50,10 +51,13 @@ public class ClaudeToolChatService {
         this.maxToolRounds = maxToolRounds;
     }
 
-    /** One turn. {@code conversationId} null starts a new conversation. */
-    public ToolAnswer ask(String prompt, String conversationId) {
+    /** One turn. No conversationId starts a new conversation. */
+    public ToolAnswer ask(ChatRequest request) {
+        String prompt = request.requireMessage();
+        ClaudeChatService.rejectSamplingOptions(request.options());
         AiTrace.log.info("user: {}", AiTrace.preview(prompt));
-        Conversation<MessageParam> conversation = conversations.startOrContinue(conversationId, "tools");
+        Conversation<MessageParam> conversation =
+                conversations.startOrContinue(request.conversationId(), "tools", request.system());
         try {
             // Start from the stored history: this is the whole of Claude's "memory".
             AiTrace.log.info("conversation {} ({} earlier message(s))", conversation.id(), conversation.messages().size());
@@ -62,15 +66,19 @@ public class ClaudeToolChatService {
                     .maxTokens(maxTokens)
                     .messages(conversation.messages())
                     .addUserMessage(prompt);
+            // Claude takes the system prompt as a separate top-level field, not as a message.
+            if (!conversation.systemPrompt().isBlank()) {
+                params.system(conversation.systemPrompt());
+            }
             tools.tools().forEach(tool -> params.addTool(tool.claudeDefinition()));
             List<ToolCall> calls = new ArrayList<>();
 
             for (int round = 0; round <= maxToolRounds; round++) {
                 AiTrace.log.info("round {}", round + 1);
-                MessageCreateParams request = params.build();
-                ClaudeTrace.request(request, tools.tools().size());
+                MessageCreateParams apiRequest = params.build();
+                ClaudeTrace.request(apiRequest, tools.tools().size());
                 long start = System.nanoTime();
-                Message response = client.messages().create(request);
+                Message response = client.messages().create(apiRequest);
                 ClaudeTrace.response(response, System.nanoTime() - start);
                 StopReason stop = response.stopReason().orElse(null);
 
@@ -80,7 +88,7 @@ public class ClaudeToolChatService {
 
                 // Not asking for tools: this is the final answer.
                 if (!StopReason.TOOL_USE.equals(stop)) {
-                    List<MessageParam> history = new ArrayList<>(request.messages());
+                    List<MessageParam> history = new ArrayList<>(apiRequest.messages());
                     history.add(response.toParam());
                     conversations.save(conversation, history);
                     return new ToolAnswer(ClaudeReplies.text(response), calls, conversation.id());

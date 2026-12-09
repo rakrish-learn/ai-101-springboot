@@ -1,0 +1,6 @@
+# Output format: the same text summarized in the format you ask for. Try format "three bullet points",
+# then "one sentence", then "a table with the columns point and detail".
+Summarize the text below as {{format}}.
+
+Text:
+{{text}}

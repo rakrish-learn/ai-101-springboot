@@ -9,8 +9,8 @@ later levels.
 | - | [Tool calling](#tool-calling) | built |
 | - | [Seeing the model traffic](#seeing-the-model-traffic) | built |
 | 1 | [Conversation memory](#1-conversation-memory) | built |
-| 2 | Prompt engineering | next |
-| 3 | Structured output | |
+| 2 | [Prompt engineering](#2-prompt-engineering) | built |
+| 3 | Structured output | next |
 | 4 | LLM fundamentals review | |
 | 5 | Multiple models, OpenAI-compatible API | |
 | 6 | Multimodal (vision) | |
@@ -132,3 +132,96 @@ To match the Java version:
 - Trim only before `role == "user"` messages.
 - For Claude, the `anthropic` package works the same way: `client.messages.create(messages=history, ...)`,
   then append `{"role": "assistant", "content": response.content}`.
+
+---
+
+## 2. Prompt engineering
+
+**What it is.** Controlling a model's answer through *how you ask*: who it should be (system prompt),
+how random it is (sampling), and how the request itself is written (templates and techniques). No
+retraining involved: the same model, different input.
+
+**In this project.**
+- **System prompt** (`system` in a request, default `chat.system-prompt`): fixed when a conversation
+  starts and stored next to it, not in the history. Sent first on every call. Ollama gets it as a
+  `role: "system"` message; Claude as a separate top-level `system` field.
+- **Sampling options** (`options`: `temperature`, `top_p`, `seed`): passed to Ollama's `options`
+  object. Refused for Claude with a 400, because current Claude models reject sampling settings.
+- **Templates** (`src/main/resources/prompts/*.txt`, `POST /api/prompts/{name}`): prompts kept as
+  files with `{{placeholders}}`, in pairs that compare techniques.
+
+**The techniques.**
+
+| Technique | How | When it helps | Cost |
+|---|---|---|---|
+| **System prompt** | Standing instructions: role, tone, rules, format | Every app: it's where the app's behavior is defined | Sent (and on Claude billed) with every call |
+| **Zero-shot** | Just ask | Simple, well-known tasks | - |
+| **Few-shot** | Show a few worked examples first | Exact output formats, labels, unusual tasks | Longer prompt: more input tokens |
+| **Chain of thought** | Ask it to reason step by step before answering | Math, logic, multi-step problems | Much more output: slower and dearer |
+| **Role / audience** | Say who the answer is for | Explanations, tone | - |
+| **Output format** | Say exactly what shape you want | Anything another program or person will read | - |
+| **Temperature** | 0 for facts and repeatability, higher for ideas | Brainstorming vs extraction | High values make mistakes more likely |
+
+**Trade-offs and lessons.**
+
+| Choice | Why | Cost |
+|---|---|---|
+| System prompt fixed per conversation | Earlier and later answers come from the same instructions | To change it, start a new conversation |
+| System prompt outside the history | Never dropped by the history limit | One more thing stored per conversation |
+| Templates as files, not strings in code | Prompts can be read, compared and changed without touching Java | A typo in a placeholder is only caught when the template is used (400) |
+| Sampling options for local models only | Current Claude models reject them; *effort* replaced them | Different controls per provider: the app has to know |
+
+- **Models don't always follow instructions.** In a real run the pirate system prompt held for two
+  turns, but "in two sentences" was ignored on the second. Check outputs; don't assume.
+- **Techniques matter more for harder tasks and smaller models.** On easy examples `llama3.1:8b` was
+  right with or without few-shot or step-by-step. Measuring this properly is evaluation (step 9).
+- **Prompt engineering vs the alternatives.** Try prompting first: it's instant and free. Use RAG
+  (step 7) when the model lacks *knowledge*, and fine-tuning (AI-301) when it needs a new *skill or
+  style* that prompting can't get reliably.
+- **Thinking models** (step 5) do chain of thought internally. On Claude that's what *effort* controls.
+
+**What the model really sees.** What you send isn't always all the model gets:
+- **The system prompt is sent once per call, never stored in the history.** Each call is built fresh:
+  `[system prompt] + [stored history] + [new question]`. So it never piles up, and the history limit
+  never cuts it.
+- **Templates on the server add text.** Ollama turns the JSON messages into one long text using the
+  model's *chat template*; see it with `ollama show llama3.1:8b --template`. For Llama 3.1, a tools
+  request gets Ollama's own system text ("You are a helpful assistant with tool calling
+  capabilities...") even with no system prompt of ours, and the tool list is pasted into the last user
+  message. Plain chat with no system prompt gets no system text at all. That was this app before step
+  2; `"system": ""` does the same now.
+- **Providers can add text too.** With tools, Claude's API adds its own tool-use system prompt, counted
+  in input tokens. Neither addition shows in our log, because it happens after our request arrives.
+
+**In real apps.** A system prompt is almost always sent, and usually much longer than ours: role and
+purpose, rules, tone and format, facts the model can't know (today's date, the user's plan), and how to
+use the tools. Chat products like claude.ai send long ones; Anthropic publishes claude.ai's in its
+release notes. Over the API there's no default; the developer writes it. Teams keep system prompts in
+files, version and review them, test changes with evaluations (step 9), and use prompt caching
+because they're resent on every call (step 15). The name varies: Claude's top-level `system` field,
+`role: "system"` in Ollama and older OpenAI APIs, and the "developer" message in newer OpenAI models.
+Two cautions: **a system prompt is not a security boundary.** Users can try to override it or make it
+leak (prompt injection, step 8), so never put secrets in it. And **models don't follow it perfectly**,
+so check important rules in code too.
+
+**In Python.** System prompt, options and a template with Ollama, in a few lines:
+
+```python
+import httpx
+
+TEMPLATE = "Explain {topic} to {audience}. Use at most five sentences."
+
+def ask(prompt: str, system: str = "", temperature: float | None = None) -> str:
+    messages = [{"role": "system", "content": system}] if system else []
+    messages.append({"role": "user", "content": prompt})
+    body = {"model": "llama3.1:8b", "messages": messages, "stream": False}
+    if temperature is not None:
+        body["options"] = {"temperature": temperature}
+    r = httpx.post("http://localhost:11434/api/chat", json=body, timeout=300)
+    return r.json()["message"]["content"]
+
+print(ask(TEMPLATE.format(topic="memory", audience="a 12-year-old"), system="Be friendly."))
+```
+
+With the Anthropic Python SDK the system prompt is a separate argument:
+`client.messages.create(model=..., system="Be friendly.", messages=[...], max_tokens=...)`.

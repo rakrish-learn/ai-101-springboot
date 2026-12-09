@@ -62,6 +62,8 @@ it and change that line; see "Trying other models" below.
 | `ollama pull <model>` | Download a model, or update it to the latest version |
 | `ollama rm <model>` | Delete a model and free its disk space |
 | `ollama run <model>` | Chat with a model in the terminal, without the app (`/bye` to exit) |
+| `ollama show <model>` | Model details: size, context length, capabilities (e.g. tools) |
+| `ollama show <model> --template` | The chat template: how Ollama turns messages, system prompt and tools into the text the model reads |
 | `ollama --version` | Installed version |
 | `brew upgrade ollama` | Update Ollama itself, then restart the server |
 

@@ -32,13 +32,15 @@ public class OllamaController {
 
     @PostMapping({"/llama/chat", "/chat"})
     public ChatResponse chat(@RequestBody ChatRequest request) {
-        ChatAnswer answer = chat.ask(request.requireMessage(), request.conversationId());
+        request.requireMessage();
+        ChatAnswer answer = chat.ask(request);
         return new ChatResponse(chat.model(), answer.text(), answer.conversationId());
     }
 
     @PostMapping({"/llama/tools/chat", "/tools/chat"})
     public ToolChatResponse toolChat(@RequestBody ChatRequest request) {
-        ToolAnswer answer = toolChat.ask(request.requireMessage(), request.conversationId());
+        request.requireMessage();
+        ToolAnswer answer = toolChat.ask(request);
         return new ToolChatResponse(toolChat.model(), answer.text(), answer.toolCalls(), answer.conversationId());
     }
 
@@ -46,7 +48,7 @@ public class OllamaController {
     @GetMapping("/llama/conversations/{id}")
     public ConversationView conversation(@PathVariable String id) {
         return conversations.find(id)
-                .map(c -> new ConversationView(c.id(), c.endpoint(), c.messages().size(), c.lastUsed(), c.messages()))
+                .map(c -> new ConversationView(c.id(), c.endpoint(), c.systemPrompt(), c.messages().size(), c.lastUsed(), c.messages()))
                 .orElseThrow(() -> new ConversationNotFoundException(id));
     }
 

@@ -1,5 +1,6 @@
 package com.example.ai101.ollama;
 
+import com.example.ai101.api.ModelOptions;
 import com.example.ai101.trace.AiTrace;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import org.springframework.beans.factory.annotation.Value;
@@ -9,6 +10,7 @@ import org.springframework.web.client.RestClient;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -69,19 +71,39 @@ public class OllamaClient {
         return model;
     }
 
-    /** One non-streaming chat call. Pass an empty tools list for plain chat. */
-    public OllamaMessage chat(List<Map<String, Object>> messages, List<Map<String, Object>> tools) {
+    /**
+     * One non-streaming chat call.
+     *
+     * @param system   the system prompt; null or "" for none. Ollama takes it as the first message, with
+     *                 role "system". It is added here for this call only, never stored in the history.
+     * @param tools    empty for plain chat
+     * @param options  sampling settings; null for the model's defaults
+     */
+    public OllamaMessage chat(String system, List<Map<String, Object>> messages, List<Map<String, Object>> tools,
+                              ModelOptions options) {
+        List<Map<String, Object>> sent = new ArrayList<>();
+        if (system != null && !system.isBlank()) {
+            sent.add(Map.of("role", "system", "content", system));
+        }
+        sent.addAll(messages);
+
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", model);
-        body.put("messages", messages);
+        body.put("messages", sent);
         body.put("stream", false);
         if (!tools.isEmpty()) {
             body.put("tools", tools);
         }
+        Map<String, Object> sampling = options == null ? Map.of() : options.toOllama();
+        if (!sampling.isEmpty()) {
+            body.put("options", sampling);
+        }
 
         AiTrace.modelCall();
-        AiTrace.log.info("→ ollama {}: {} message(s){}", model, messages.size(),
-                tools.isEmpty() ? "" : ", tools " + toolNames(tools));
+        AiTrace.log.info("→ ollama {}: {} message(s){}{}{}", model, messages.size(),
+                sent.size() > messages.size() ? " + system prompt " + AiTrace.preview(system) : "",
+                tools.isEmpty() ? "" : ", tools " + toolNames(tools),
+                sampling.isEmpty() ? "" : ", options " + sampling);
         AiTrace.debugJson("ollama request JSON:", () -> JSON.writeValueAsString(body));
 
         long start = System.nanoTime();

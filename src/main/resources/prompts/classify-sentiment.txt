@@ -1,0 +1,5 @@
+# Zero-shot: asks for a label with no examples. Compare with classify-sentiment-few-shot.
+# Watch whether the answer is exactly one of the three labels, or a sentence around it.
+Classify the sentiment of this product review as positive, negative or mixed.
+
+Review: {{text}}

@@ -1,5 +1,6 @@
 package com.example.ai101;
 
+import com.example.ai101.api.ChatApi.ChatRequest;
 import com.anthropic.models.messages.MessageParam;
 import com.example.ai101.api.ApiExceptionHandler;
 import com.example.ai101.api.ChatAnswer;
@@ -53,11 +54,11 @@ class RoutingTest {
     @BeforeEach
     void setUp() {
         when(llama.model()).thenReturn("llama3.1:8b");
-        when(llama.ask(anyString(), any())).thenReturn(new ChatAnswer("from llama", "conv-1"));
+        when(llama.ask(any())).thenReturn(new ChatAnswer("from llama", "conv-1"));
         when(llamaTools.model()).thenReturn("llama3.1:8b");
-        when(llamaTools.ask(anyString(), any())).thenReturn(new ToolAnswer("llama tools", List.of(), "conv-2"));
-        when(claude.ask(anyString(), any())).thenReturn(new ChatAnswer("from claude", "conv-3"));
-        when(claudeTools.ask(anyString(), any())).thenReturn(new ToolAnswer("claude tools", List.of(), "conv-4"));
+        when(llamaTools.ask(any())).thenReturn(new ToolAnswer("llama tools", List.of(), "conv-2"));
+        when(claude.ask(any())).thenReturn(new ChatAnswer("from claude", "conv-3"));
+        when(claudeTools.ask(any())).thenReturn(new ToolAnswer("claude tools", List.of(), "conv-4"));
 
         mvc = MockMvcBuilders.standaloneSetup(
                         new OllamaController(llama, llamaTools, llamaStore),
@@ -97,24 +98,24 @@ class RoutingTest {
                 .andExpect(jsonPath("$.reply").value("from claude"));
         send("/api/claude/tools/chat").andExpect(jsonPath("$.reply").value("claude tools"));
 
-        verify(claude).ask("hi", null);
-        verify(claudeTools).ask("hi", null);
-        verify(llama, never()).ask(anyString(), any());
-        verify(llamaTools, never()).ask(anyString(), any());
+        verify(claude).ask(ChatRequest.of("hi", null));
+        verify(claudeTools).ask(ChatRequest.of("hi", null));
+        verify(llama, never()).ask(any());
+        verify(llamaTools, never()).ask(any());
     }
 
     @Test
     void conversationIdIsPassedThrough() throws Exception {
         send("/api/chat", "{\"message\":\"hi\",\"conversationId\":\"abc\"}").andExpect(status().isOk());
-        verify(llama).ask("hi", "abc");
+        verify(llama).ask(ChatRequest.of("hi", "abc"));
     }
 
     @Test
     void conversationErrorsMapToStatusCodes() throws Exception {
-        when(llama.ask(anyString(), isNull())).thenReturn(new ChatAnswer("ok", "x"));
-        when(llama.ask("hi", "gone")).thenThrow(new ConversationNotFoundException("gone"));
-        when(llama.ask("hi", "tools-one")).thenThrow(new ConversationEndpointMismatchException("tools-one", "tools", "chat"));
-        when(llama.ask("hi", "busy")).thenThrow(new ConversationBusyException("busy"));
+        when(llama.ask(argThat(r -> r != null && r.conversationId() == null))).thenReturn(new ChatAnswer("ok", "x"));
+        when(llama.ask(ChatRequest.of("hi", "gone"))).thenThrow(new ConversationNotFoundException("gone"));
+        when(llama.ask(ChatRequest.of("hi", "tools-one"))).thenThrow(new ConversationEndpointMismatchException("tools-one", "tools", "chat"));
+        when(llama.ask(ChatRequest.of("hi", "busy"))).thenThrow(new ConversationBusyException("busy"));
 
         send("/api/chat", "{\"message\":\"hi\",\"conversationId\":\"gone\"}").andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").value(containsString("not found or expired")));
@@ -160,7 +161,7 @@ class RoutingTest {
 
     @Test
     void ollamaDownGives503AndDoesNotFallBackToClaude() throws Exception {
-        when(llama.ask(anyString(), any())).thenThrow(new ResourceAccessException("Connection refused"));
+        when(llama.ask(any())).thenThrow(new ResourceAccessException("Connection refused"));
 
         send("/api/chat").andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.error").value(containsString("ollama serve")));

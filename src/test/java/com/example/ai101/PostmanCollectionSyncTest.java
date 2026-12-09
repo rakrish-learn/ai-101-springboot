@@ -38,12 +38,26 @@ class PostmanCollectionSyncTest {
         requests.addAll(requests(PAID));
 
         Set<String> missing = new TreeSet<>(endpoints);
-        missing.removeAll(requests);
+        missing.removeIf(endpoint -> requests.stream().anyMatch(request -> matches(endpoint, request)));
         assertTrue(missing.isEmpty(), "Endpoints with no Postman request - add them to the collection: " + missing);
 
         Set<String> stale = new TreeSet<>(requests);
-        stale.removeAll(endpoints);
+        stale.removeIf(request -> endpoints.stream().anyMatch(endpoint -> matches(endpoint, request)));
         assertTrue(stale.isEmpty(), "Postman requests for endpoints that no longer exist: " + stale);
+    }
+
+    /**
+     * Same method and path, where a path variable ({}) in the endpoint matches any one segment of the request:
+     * "POST /api/prompts/{}" matches the request "POST /api/prompts/solve".
+     */
+    private static boolean matches(String endpoint, String request) {
+        String[] e = endpoint.split("/", -1);
+        String[] r = request.split("/", -1);
+        if (e.length != r.length) return false;
+        for (int i = 0; i < e.length; i++) {
+            if (!e[i].equals(r[i]) && !e[i].equals("{}")) return false;
+        }
+        return true;
     }
 
     @Test
@@ -69,7 +83,9 @@ class PostmanCollectionSyncTest {
                 RequestMapping mapping = AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping.class);
                 if (mapping == null) continue;
                 for (String prefix : prefixes) {
-                    for (String path : mapping.path()) {
+                    // A mapping with no path of its own (e.g. a bare @GetMapping) serves the class path itself.
+                    String[] paths = mapping.path().length == 0 ? new String[]{""} : mapping.path();
+                    for (String path : paths) {
                         for (var verb : mapping.method()) {
                             endpoints.add(verb.name() + " " + normalize(prefix + path));
                         }

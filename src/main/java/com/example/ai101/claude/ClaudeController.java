@@ -37,13 +37,15 @@ public class ClaudeController {
 
     @PostMapping("/chat")
     public ChatResponse chat(@RequestBody ChatRequest request) {
-        ChatAnswer answer = chat.ask(request.requireMessage(), request.conversationId());
+        request.requireMessage();
+        ChatAnswer answer = chat.ask(request);
         return new ChatResponse(model, answer.text(), answer.conversationId());
     }
 
     @PostMapping("/tools/chat")
     public ToolChatResponse toolChat(@RequestBody ChatRequest request) {
-        ToolAnswer answer = toolChat.ask(request.requireMessage(), request.conversationId());
+        request.requireMessage();
+        ToolAnswer answer = toolChat.ask(request);
         return new ToolChatResponse(model, answer.text(), answer.toolCalls(), answer.conversationId());
     }
 
@@ -54,7 +56,7 @@ public class ClaudeController {
     @GetMapping("/conversations/{id}")
     public ConversationView conversation(@PathVariable String id) {
         return conversations.find(id)
-                .map(c -> new ConversationView(c.id(), c.endpoint(), c.messages().size(), c.lastUsed(),
+                .map(c -> new ConversationView(c.id(), c.endpoint(), c.systemPrompt(), c.messages().size(), c.lastUsed(),
                         c.messages().stream().map(m -> ObjectMappers.jsonMapper().convertValue(m, Map.class)).toList()))
                 .orElseThrow(() -> new ConversationNotFoundException(id));
     }

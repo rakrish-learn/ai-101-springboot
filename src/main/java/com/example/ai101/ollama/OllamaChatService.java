@@ -1,6 +1,7 @@
 package com.example.ai101.ollama;
 
 import com.example.ai101.api.ChatAnswer;
+import com.example.ai101.api.ChatApi.ChatRequest;
 import com.example.ai101.conversation.Conversation;
 import com.example.ai101.conversation.ConversationStore;
 import com.example.ai101.trace.AiTrace;
@@ -22,17 +23,19 @@ public class OllamaChatService {
         this.conversations = conversations;
     }
 
-    /** One turn. {@code conversationId} null starts a new conversation. */
-    public ChatAnswer ask(String prompt, String conversationId) {
+    /** One turn. No conversationId starts a new conversation. */
+    public ChatAnswer ask(ChatRequest request) {
+        String prompt = request.requireMessage();
         AiTrace.log.info("user: {}", AiTrace.preview(prompt));
-        Conversation<Map<String, Object>> conversation = conversations.startOrContinue(conversationId, "chat");
+        Conversation<Map<String, Object>> conversation =
+                conversations.startOrContinue(request.conversationId(), "chat", request.system());
         try {
             // Start from the stored history: this is the whole of the model's "memory".
             List<Map<String, Object>> messages = new ArrayList<>(conversation.messages());
             AiTrace.log.info("conversation {} ({} earlier message(s))", conversation.id(), messages.size());
             messages.add(Map.of("role", "user", "content", prompt));
 
-            OllamaClient.OllamaMessage reply = ollama.chat(messages, List.of());
+            OllamaClient.OllamaMessage reply = ollama.chat(conversation.systemPrompt(), messages, List.of(), request.options());
 
             messages.add(reply.toRequest());
             conversations.save(conversation, messages);

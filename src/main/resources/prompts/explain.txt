@@ -1,0 +1,3 @@
+# Audience: the same topic explained for different readers. Try audience "a 12-year-old" and then
+# "an experienced software engineer".
+Explain {{topic}} to {{audience}}. Use at most five sentences.

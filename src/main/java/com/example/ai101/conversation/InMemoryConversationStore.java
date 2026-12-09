@@ -20,28 +20,34 @@ public class InMemoryConversationStore<M> implements ConversationStore<M> {
 
     private final Map<String, Conversation<M>> conversations = new ConcurrentHashMap<>();
     private final ConversationLimits limits;
+    private final String defaultSystemPrompt;
     private final Predicate<M> startsUserTurn;
     private final Clock clock;
 
     /**
-     * @param startsUserTurn true for a message the user typed (not a tool result). History is only ever cut
-     *                       right before one of these, so a tool request and its result are never separated.
+     * @param defaultSystemPrompt for new conversations that don't ask for one; "" for none
+     * @param startsUserTurn      true for a message the user typed (not a tool result). History is only ever
+     *                            cut right before one of these, so a tool request and its result are never
+     *                            separated.
      */
-    public InMemoryConversationStore(ConversationLimits limits, Predicate<M> startsUserTurn, Clock clock) {
+    public InMemoryConversationStore(ConversationLimits limits, String defaultSystemPrompt,
+                                     Predicate<M> startsUserTurn, Clock clock) {
         this.limits = limits;
+        this.defaultSystemPrompt = defaultSystemPrompt == null ? "" : defaultSystemPrompt;
         this.startsUserTurn = startsUserTurn;
         this.clock = clock;
     }
 
     @Override
-    public synchronized Conversation<M> startOrContinue(String id, String endpoint) {
+    public synchronized Conversation<M> startOrContinue(String id, String endpoint, String systemPrompt) {
         Instant now = clock.instant();
         removeExpired(now);
 
         Conversation<M> conversation;
         if (id == null || id.isBlank()) {
             makeRoomForOneMore();
-            conversation = new Conversation<>(UUID.randomUUID().toString(), endpoint, now);
+            conversation = new Conversation<>(UUID.randomUUID().toString(), endpoint,
+                    systemPrompt != null ? systemPrompt : defaultSystemPrompt, now);
             conversations.put(conversation.id(), conversation);
         } else {
             conversation = conversations.get(id);
@@ -50,6 +56,10 @@ public class InMemoryConversationStore<M> implements ConversationStore<M> {
             }
             if (!conversation.endpoint().equals(endpoint)) {
                 throw new ConversationEndpointMismatchException(id, conversation.endpoint(), endpoint);
+            }
+            // Changing who the model is halfway through would make the earlier answers inconsistent.
+            if (systemPrompt != null && !systemPrompt.equals(conversation.systemPrompt())) {
+                throw new ConversationSystemPromptMismatchException(id);
             }
         }
         // Never wait: a second request on the same conversation at the same time is rejected, otherwise both

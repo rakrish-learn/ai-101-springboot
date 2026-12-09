@@ -24,14 +24,21 @@ import java.util.Optional;
 public interface ConversationStore<M> {
 
     /**
-     * With {@code id == null}: starts a new conversation. Otherwise continues that one.
+     * With {@code id == null}: starts a new conversation with {@code systemPrompt}, or the default one if
+     * that is null. Otherwise continues that conversation, which keeps its own system prompt.
      * The conversation is reserved for the caller until {@link #release}.
      *
-     * @throws ConversationNotFoundException    the id is unknown or expired (404)
+     * @throws ConversationNotFoundException     the id is unknown or expired (404)
      * @throws ConversationEndpointMismatchException the id belongs to another endpoint (400)
-     * @throws ConversationBusyException        another request is using it right now (409)
+     * @throws ConversationSystemPromptMismatchException a different system prompt for an existing one (400)
+     * @throws ConversationBusyException         another request is using it right now (409)
      */
-    Conversation<M> startOrContinue(String id, String endpoint);
+    Conversation<M> startOrContinue(String id, String endpoint, String systemPrompt);
+
+    /** {@link #startOrContinue(String, String, String)} with the default system prompt. */
+    default Conversation<M> startOrContinue(String id, String endpoint) {
+        return startOrContinue(id, endpoint, null);
+    }
 
     /** Stores the new history, trimmed to the size limit. Returns how many old messages were dropped. */
     int save(Conversation<M> conversation, List<M> messages);

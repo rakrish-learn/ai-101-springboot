@@ -35,7 +35,9 @@ public class OllamaConfig {
      * {@code role: "user"} message, so a tool call and its {@code role: "tool"} result stay together.
      */
     @Bean
-    public ConversationStore<Map<String, Object>> ollamaConversations(ConversationLimits limits) {
-        return new InMemoryConversationStore<>(limits, message -> "user".equals(message.get("role")), Clock.systemUTC());
+    public ConversationStore<Map<String, Object>> ollamaConversations(ConversationLimits limits,
+                                                                    @Value("${chat.system-prompt:}") String systemPrompt) {
+        return new InMemoryConversationStore<>(limits, systemPrompt, message -> "user".equals(message.get("role")),
+                Clock.systemUTC());
     }
 }

@@ -1,0 +1,16 @@
+# Few-shot: the same task, with three worked examples first. The examples show the exact answer format,
+# so the model copies it. Compare with classify-sentiment.
+Classify the sentiment of each product review as positive, negative or mixed.
+Answer with the label only.
+
+Review: Arrived quickly and works perfectly. Would buy again.
+Sentiment: positive
+
+Review: Broke after two days and support never answered.
+Sentiment: negative
+
+Review: Great sound, but the battery barely lasts an hour.
+Sentiment: mixed
+
+Review: {{text}}
+Sentiment:

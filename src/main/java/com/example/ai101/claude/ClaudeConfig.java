@@ -6,6 +6,7 @@ import com.anthropic.models.messages.MessageParam;
 import com.example.ai101.conversation.ConversationLimits;
 import com.example.ai101.conversation.ConversationStore;
 import com.example.ai101.conversation.InMemoryConversationStore;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -22,8 +23,9 @@ public class ClaudeConfig {
 
     /** Conversations for Claude, in the SDK's message format. */
     @Bean
-    public ConversationStore<MessageParam> claudeConversations(ConversationLimits limits) {
-        return new InMemoryConversationStore<>(limits, ClaudeConfig::startsUserTurn, Clock.systemUTC());
+    public ConversationStore<MessageParam> claudeConversations(ConversationLimits limits,
+                                                               @Value("${chat.system-prompt:}") String systemPrompt) {
+        return new InMemoryConversationStore<>(limits, systemPrompt, ClaudeConfig::startsUserTurn, Clock.systemUTC());
     }
 
     /**
