@@ -1,8 +1,11 @@
 # Roadmap
 
-This project is a hands-on way to learn **AI engineering**: each step adds one concept to a working
-Spring Boot app and explains it. Explanations, trade-offs and Python equivalents for each finished step
-are in [concepts.md](concepts.md).
+This project is a hands-on way to learn **AI application engineering**: each step adds one concept to a
+working Spring Boot app and explains it. Explanations, trade-offs and Python equivalents for each
+finished step are in [concepts.md](concepts.md).
+
+*AI application engineering* means building applications on top of existing models (prompts, tools,
+structured output, RAG, agents, evaluation, production), as opposed to training or fine-tuning models.
 
 **Status:** ✅ done · ⏭ next · ⬜ planned
 

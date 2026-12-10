@@ -1,4 +1,4 @@
-# AI engineering concepts, as built in this project
+# AI application engineering concepts, as built in this project
 
 One section per concept: what it is, how this project does it, the trade-offs, and how you'd do it in
 Python. It grows with each step of the [AI-101 roadmap](ROADMAP.md), which has the full plan and the

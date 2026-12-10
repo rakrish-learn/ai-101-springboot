@@ -14,7 +14,7 @@ Built so far: chat with conversation memory, tool calling, system prompts, sampl
 templates, structured output (validated JSON, with retries), an LLM fundamentals lab, and several
 local models side by side, with every request to the model visible in the log.
 
-This project is a step-by-step way to learn AI engineering:
+This project is a step-by-step way to learn **AI application engineering**:
 - **[docs/ROADMAP.md](docs/ROADMAP.md):** the plan, step by step, with status
 - **[docs/concepts.md](docs/concepts.md):** learning notes for each concept, with Python equivalents
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md):** how the app is put together, with diagrams
