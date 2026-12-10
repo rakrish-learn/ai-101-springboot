@@ -11,8 +11,8 @@ Spring Boot 4 chat app with two model providers:
   used only when the URL names it, billed per call
 
 Built so far: chat with conversation memory, tool calling, system prompts, sampling options, prompt
-templates, structured output (validated JSON, with retries), an LLM fundamentals lab, and several
-local models side by side, with every request to the model visible in the log.
+templates, structured output (validated JSON, with retries), an LLM fundamentals lab, several
+local models side by side, and RAG (answers from documents, with citations), with every request to the model visible in the log.
 
 This project is a step-by-step way to learn **AI application engineering**:
 - **[docs/ROADMAP.md](docs/ROADMAP.md):** the plan, step by step, with status
@@ -45,6 +45,10 @@ The provider is chosen by the URL path: local by default, Claude only when the p
 | `POST /api/lab/tokens` | local, or `"model"` (+ Claude's token counter) | - | free |
 | `POST /api/lab/next-tokens`, `/temperature`, `/context` | local, or `"model"` | no | free |
 | `GET /api/lab/model` | local, or `?name=` | - | free |
+| `POST /api/rag/index-docs`, `POST` / `GET` / `DELETE /api/rag/documents` | `nomic-embed-text` (embeddings) | - | free |
+| `POST /api/rag/search` | `nomic-embed-text` | - | free |
+| `POST /api/rag/ask` | `nomic-embed-text` + local: `llama3.1:8b`, or `"model"` | no | free |
+| `POST /api/lab/embeddings` | `nomic-embed-text` | - | free |
 | `GET /api/models` | - | - | free (lists the installed models) |
 | `POST /api/compare` | 1 or 2 local models | no | free |
 
@@ -65,7 +69,7 @@ Claude's responses are `{"model", "reply", "conversationId"}` (plus `toolCalls`)
 
 Errors: **400** bad input, a conversation used on the wrong endpoint or with a different system prompt
 or model, `options`, `model` or `reasoningEffort` sent to Claude, `options.num_ctx` on chat, or a local
-model that isn't installed; **404** unknown or expired conversation, unknown prompt template or extraction task;
+model that isn't installed; **404** unknown or expired conversation, unknown prompt template, extraction task or RAG document;
 **409** conversation busy with another request; **422** model refused, the tool loop gave up, or no
 valid JSON after every attempt.
 
@@ -80,6 +84,7 @@ If Ollama isn't running, the local endpoints return **503**. They never fall bac
   ollama serve                 # or: brew services start ollama  (starts at login)
   ollama pull llama3.1:8b      # ~4.9 GB, once
   ollama pull llama3.2:1b      # ~1.3 GB, optional: a small model to compare with
+  ollama pull nomic-embed-text # 274 MB, for RAG
   ```
   What each step does, how to check Ollama is running, other models and troubleshooting:
   [docs/OLLAMA.md](docs/OLLAMA.md). Note that a hand-started `ollama serve` stops when you log out or
@@ -404,6 +409,78 @@ that's what *thinking* models are for (to try once `qwen3.5:9b` is pulled; see
 The lab takes a model too: `"model"` in its request bodies, `?name=` on `GET /api/lab/model`. The
 background is in [concepts.md, section 5](docs/concepts.md#5-multiple-models).
 
+## RAG: answers from documents
+
+RAG (*retrieval-augmented generation*) lets a model answer from documents it was never trained on:
+the app finds the passages that match the question and puts them in the prompt, and the model answers
+from them and cites them. Setup: `ollama pull nomic-embed-text` (274 MB), then run the app from the
+project folder.
+
+```sh
+curl -s -X POST localhost:8080/api/rag/index-docs      # this project's docs: 7 files → 160 chunks, 3 s
+curl -s localhost:8080/api/rag/ask -H 'Content-Type: application/json' \
+  -d '{"question":"What is the worst-case cost of one Claude request in this app?"}'
+# {"answer":"... the worst-case cost of one Claude request is $0.004 per request, assuming
+#   4 calls × 2,000 output tokens.", "citations":[1],
+#  "sources":[{"n":1,"document":"README.md","section":"README.md > ... > Configuration","score":0.669,"text":"..."}, ...],
+#  "model":"llama3.1:8b","usage":{"promptTokens":936,"completionTokens":34},"seconds":2.7}
+```
+
+How it works:
+1. **Indexing** (once): each document is split at its headings, then into chunks of about 1,200
+   characters with 200 overlapping. Each chunk becomes a vector of 768 numbers (*embedding*, from
+   `nomic-embed-text`), kept in memory.
+2. **Retrieval**: the question becomes a vector too, and the 4 chunks pointing in the most similar
+   direction (*cosine similarity*, 1 = same meaning) are picked. `POST /api/rag/search` stops here: no
+   chat model, so you can check what was found.
+3. **Generation**: the chat model gets the numbered chunks and the question, with instructions to answer
+   only from them, cite them as [1], [2], and say so when they don't cover the question.
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/rag/index-docs` | Indexes `README.md`, `docs/*.md` and `docs/takeaways/*.md` (again: replaces them) |
+| `POST /api/rag/documents` | `{"title", "text"}`: adds your own text |
+| `GET` / `DELETE /api/rag/documents/{id}`, `DELETE /api/rag/documents` | Lists or removes documents |
+| `POST /api/rag/search` | `{"query", "topK"}`: the closest chunks with their scores, no chat model |
+| `POST /api/rag/ask` | `{"question", "topK", "model"}`: the answer, the source numbers it cites, every source used |
+| `POST /api/lab/embeddings` | `{"texts": [...]}`: how close in meaning each pair is |
+
+The documents are kept in memory: after a restart, index them again.
+
+Results from real runs (`nomic-embed-text` + `llama3.1:8b`):
+
+- **Grounded answers work.** Questions about the docs were answered with citations, the worst-case cost
+  as $0.004 [1]. A question about an added note (the office plant is called Gerald and needs water on
+  Mondays) was answered correctly: the model can't know that otherwise.
+- **It says when the documents don't cover a question.** "What is the capital of France?": "the
+  provided sources don't cover it", although the model knows the answer.
+- **A citation isn't proof.** Asked about `models.max-loaded`, the 8B answered correctly, then added
+  "The default system prompt is empty [1]". The source says "empty = none": what an empty value does,
+  not the default. Checking answers against their sources is evaluation (step 9).
+- **Small models follow the format less.** `llama3.2:1b` gave the right value for `models.max-loaded`,
+  with no citation.
+- **Embeddings measure topic, not truth.** "The meeting moved to Thursday" vs "The meeting was not
+  moved": 0.71, close to a true paraphrase ("We now meet on Thursdays": 0.84). Retrieval finds
+  related text; the chat model has to read it. "car" / "automobile" 0.91, "cat" / "kitten" 0.84,
+  "cat" / "invoice" 0.40.
+
+**Settings tested** on 10 questions whose answer is known to be in the docs: is the right chunk the
+first result, and is it among the 4 sent to the model?
+
+| Chunks (characters / overlap) | Prefixes | Chunks | First result right | In the top 4 |
+|---|---|---|---|---|
+| 1200 / 200 (default) | on | 160 | **8 / 10** | **10 / 10** |
+| 1200 / 200 | off | 160 | 6 / 10 | 10 / 10 |
+| 400 / 80 | on | 422 | 7 / 10 | 8 / 10 |
+| 3000 / 300 | on | 103 | 7 / 10 | 10 / 10 |
+
+Small chunks lose context (a number without the sentence that says what it is); big ones mix
+several topics into one vector and make the prompt longer. `nomic-embed-text` was trained with
+`search_query:` / `search_document:` prefixes, and leaving them out made the first result worse. Ten
+questions is a small test: step 9 (evaluation) does this properly.
+
+Background: [concepts.md, section 7](docs/concepts.md#7-rag).
+
 ## Seeing what's sent to the model
 
 Every call to a model is logged to the console (the IDE's Run window), step by step. One
@@ -466,7 +543,7 @@ Collection Runner shows pass/fail.
 
 | File | Contents | Cost |
 |---|---|---|
-| `ai-101-springboot.postman_collection.json` | Local endpoints, conversations, system prompts, options, prompt templates, structured output, the fundamentals lab, model choice and comparison, and the error checks. Requests for `qwen3.5:9b` and `gemma4:e4b` need those models pulled first. | free (the lab's token requests also make a free Claude token count, if an API key is set) |
+| `ai-101-springboot.postman_collection.json` | Local endpoints, conversations, system prompts, options, prompt templates, structured output, the fundamentals lab, model choice and comparison, RAG (needs `nomic-embed-text`), and the error checks. Requests for `qwen3.5:9b` and `gemma4:e4b` need those models pulled first. | free (the lab's token requests also make a free Claude token count, if an API key is set) |
 | `ai-101-springboot-claude-PAID.postman_collection.json` | Claude endpoints | **paid**, every request is billed (except the ones marked free) |
 
 The Claude requests are in their own collection, so running the free one can never call Claude.
@@ -495,8 +572,9 @@ com.example.ai101
 ├── trace/          model traffic logging, request ids                     (shared)
 ├── prompts/        prompt templates and /api/prompts                      (shared)
 ├── extract/        structured output: tasks, validation, the retry loop   (shared)
+├── rag/            RAG: chunking, the vector store, retrieval, answers    (shared)
 ├── openaicompat/   GENERATE TEXT with local models, in the OpenAI-compatible format:
-│                   chat, tools, prompts, extract, compare
+│                   chat, tools, prompts, extract, compare, embeddings
 ├── ollama/         HOST & INSPECT local models, with Ollama's own API:
 │                   model catalog, loaded-models limit, lab/ (the fundamentals experiments)
 └── claude/         Claude through the Anthropic SDK (only on /api/claude, paid)
@@ -552,6 +630,10 @@ The Claude path is the same shape: `ClaudeController` → `ClaudeToolChatService
 | `claude/ClaudeStructuredModel`, `claude/ClaudeExtractController` | Claude's structured outputs; `POST /api/claude/extract/{task}` |
 | `ollama/lab/Lab`, `ollama/lab/LabController`, `ollama/lab/LabApi` | The fundamentals experiments: tokens, next-token probabilities, temperature, context window, model file |
 | `claude/ClaudeTokenCounter` | Claude's free `count_tokens` endpoint, minus the message framing |
+| `rag/Chunker` | Splits a document at headings, then into chunks of `rag.chunk-size` characters with overlap |
+| `rag/Embedder`, `openaicompat/OpenAiCompatEmbedder` | Text to vectors through `POST /v1/embeddings`, with the model's query/document prefixes |
+| `rag/VectorStore`, `rag/InMemoryVectorStore` | Chunks and their vectors; finds the closest by cosine similarity |
+| `rag/RagService`, `rag/RagController`, `rag/RagApi` | `/api/rag/...` and `/api/lab/embeddings`: index, search, ask with citations |
 | `tools/AgentTool` | Interface every tool implements |
 | `tools/ToolRunner` | Runs a requested tool; any problem becomes an error result for the model |
 | `tools/CalculatorTool`, `tools/CurrentTimeTool` | The built-in tools |
@@ -603,6 +685,9 @@ In `src/main/resources/application.properties`:
   `ollama.base-url` (Ollama's own API, for the catalog, the memory limit and the lab), `ollama.timeout`
 - **Claude:** `claude.model`, `claude.max-tokens`
 - **Several models:** `models.max-loaded` (2), the most models in memory at once
+- **RAG:** `rag.embedding-model` (`nomic-embed-text`), `rag.query-prefix` / `rag.document-prefix`,
+  `rag.docs-root` (where `README.md` and `docs/` are), `rag.chunk-size` (1200) / `rag.chunk-overlap`
+  (200) characters, `rag.top-k` (4), `rag.max-document-chars`, `rag.max-chunks`
 - **Both:** `*.max-tool-rounds`, `chat.system-prompt` (the default system prompt; empty = none)
 
 Limits that protect cost and time (the reason for each value is also in `application.properties`):

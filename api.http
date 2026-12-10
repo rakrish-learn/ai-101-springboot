@@ -488,6 +488,105 @@ Content-Type: application/json
   ]
 }
 
+### ---------- RAG: answers from documents (free) ----------
+# Needs `ollama pull nomic-embed-text` once (274 MB), and the app run from the project folder.
+
+### Index this project's docs
+POST http://localhost:8080/api/rag/index-docs
+
+### List documents
+GET http://localhost:8080/api/rag/documents
+
+### Search only (no chat model)
+POST http://localhost:8080/api/rag/search
+Content-Type: application/json
+
+{
+  "query": "How many models can be loaded at once?",
+  "topK": 3
+}
+
+### Ask - models.max-loaded (the most models in memory at once, 2)
+POST http://localhost:8080/api/rag/ask
+Content-Type: application/json
+
+{
+  "question": "What does models.max-loaded do, and what is its default?"
+}
+
+### Ask - worst-case Claude cost (about $0.004 on Haiku)
+POST http://localhost:8080/api/rag/ask
+Content-Type: application/json
+
+{
+  "question": "What is the worst-case cost of one Claude request in this app?"
+}
+
+### Ask - something the docs don't cover
+POST http://localhost:8080/api/rag/ask
+Content-Type: application/json
+
+{
+  "question": "What is the capital of France?"
+}
+
+### Ask with llama3.2:1b
+POST http://localhost:8080/api/rag/ask
+Content-Type: application/json
+
+{
+  "question": "What does models.max-loaded do, and what is its default?",
+  "model": "llama3.2:1b"
+}
+
+### Add your own document
+POST http://localhost:8080/api/rag/documents
+Content-Type: application/json
+
+{
+  "title": "team-notes.txt",
+  "text": "Team notes, December. The team meeting moved to Thursdays at 10:00. Sam is responsible for the release checklist. The office plant is called Gerald and needs water on Mondays."
+}
+
+> {% client.global.set("ragDocumentId", response.body.id); %}
+
+### Ask about your document (Gerald, on Mondays: the model can't know this without it)
+POST http://localhost:8080/api/rag/ask
+Content-Type: application/json
+
+{
+  "question": "When does the office plant need water, and what is it called?"
+}
+
+### Delete your document
+DELETE http://localhost:8080/api/rag/documents/{{ragDocumentId}}
+
+### topK 21 -> expect 400
+POST http://localhost:8080/api/rag/search
+Content-Type: application/json
+
+{
+  "query": "anything",
+  "topK": 21
+}
+
+### Lab: embeddings - how close in meaning
+POST http://localhost:8080/api/lab/embeddings
+Content-Type: application/json
+
+{
+  "texts": [
+    "cat",
+    "kitten",
+    "invoice",
+    "car",
+    "automobile"
+  ]
+}
+
+### Delete all documents
+DELETE http://localhost:8080/api/rag/documents
+
 ### ---------- After `ollama pull qwen3.5:9b` and `ollama pull gemma4:e4b` (free) ----------
 # Until then these return 400 (compare: an error in the Qwen row), with the pull command to run.
 

@@ -14,7 +14,7 @@ later levels.
 | 4 | [LLM fundamentals](#4-llm-fundamentals) | built |
 | 5 | [Multiple models, OpenAI-compatible API](#5-multiple-models) | built |
 | 6 | Multimodal (vision) | |
-| 7 | RAG | |
+| 7 | [RAG](#7-rag) | built (core) |
 | 8 | Guardrails | |
 | 9 | Evaluation | |
 | 10 | Observability | |
@@ -654,3 +654,127 @@ for model in ["llama3.2:1b", "llama3.1:8b"]:
 
 The earlier Python examples in this file use Ollama's own API (`/api/chat`); both work. Tools,
 `response_format` and `reasoning_effort` go in the same `create(...)` call.
+
+---
+
+## 7. RAG
+
+**What it is.** *Retrieval-augmented generation*: before the model answers, the app looks up the
+passages of your documents that match the question and puts them in the prompt. The model answers from
+them, and can cite them. It's how a model answers about things it was never trained on (your company's
+policies, this project's docs, yesterday's notes) without retraining it.
+
+(Step 6, vision, was moved after this step: it needs a model that reads images, not downloaded yet.)
+
+### Embeddings
+
+An **embedding model** turns a text into a vector: a list of numbers (768 for `nomic-embed-text`).
+It was trained so that texts with similar meaning get vectors pointing in similar directions.
+
+- **Cosine similarity** compares two directions: 1 = the same, 0 = unrelated, -1 = opposite. In
+  practice most texts score between 0.3 and 0.9.
+- From `POST /api/lab/embeddings`: "car" / "automobile" 0.91, "cat" / "kitten" 0.84, "cat" /
+  "invoice" 0.40. Different words, same meaning, close vectors: that's what keyword search can't do.
+- **It measures topic, not truth.** "The meeting moved to Thursday" / "The meeting was not moved": 0.71,
+  almost as close as a real paraphrase (0.84). Retrieval finds *related* text; deciding what it says
+  is the chat model's job.
+- An embedding model is small and fast: `nomic-embed-text` has 137 million parameters (the chat model:
+  8 billion), takes 0.3 GB in memory, and embedded 160 chunks in about 3 seconds. It only makes vectors;
+  it can't chat.
+- **Prefixes.** Some embedding models are trained with a label saying what a text is for:
+  `nomic-embed-text` expects `search_query: ` before questions and `search_document: ` before documents.
+  Without them, the right chunk came first for 6 questions out of 10 instead of 8.
+- **Vectors from different models can't be compared.** Changing the embedding model means embedding
+  every document again; the app refuses to mix them.
+
+### Chunking
+
+Documents are split into **chunks** before embedding, because one vector can only hold so much: a
+vector for a whole README is a blur of every topic in it.
+
+- This app splits at markdown headings first (a chunk never mixes two sections), then packs paragraphs
+  into chunks of about 1,200 characters, repeating the last 200 at the start of the next (*overlap*),
+  so a sentence on a boundary is found from both sides.
+- Each chunk keeps its **heading path** (`README.md > Configuration`), which is embedded with it and
+  shown as the citation.
+- **Size is a trade-off**, measured on 10 questions:
+
+| Chunk size | Chunks | First result right | Right one in the top 4 |
+|---|---|---|---|
+| 400 | 422 | 7 / 10 | 8 / 10 |
+| **1,200** | 160 | **8 / 10** | **10 / 10** |
+| 3,000 | 103 | 7 / 10 | 10 / 10 |
+
+  Too small and a chunk loses the context that says what it's about; too big and it mixes topics, and
+  each question sends more text to the chat model.
+
+### Vector search
+
+The question is embedded, compared with every chunk, and the best *k* (here 4) are kept. This app does
+it in a plain list (`InMemoryVectorStore`: about 50 lines): fine for thousands of chunks. **Vector
+databases** (pgvector for PostgreSQL, Qdrant, Chroma, ...) do the same with an index, so they don't have
+to compare with every chunk, and keep the vectors on disk. The idea is the same.
+
+### Answering with citations
+
+The chat model gets the instructions, the numbered sources, then the question:
+
+```
+System: Answer the question using only the numbered sources below. Cite the sources you use like [1]
+        or [2] ... If the sources don't contain the answer, say that they don't cover it ...
+User:   Sources:
+        [1] README.md > Configuration
+        <the chunk's text>
+        [2] ...
+        Question: What is the worst-case cost of one Claude request in this app?
+```
+
+- **Temperature 0**: the answer should follow the sources, not vary.
+- **"Say when the sources don't cover it"** worked: "What is the capital of France?" was declined,
+  although the model knows it.
+- **Citations make answers checkable, not correct.** The 8B added a cited claim that misread its
+  source. The 1B answered correctly but cited nothing. Checking answers against sources is part of
+  evaluation (step 9).
+- **Prompt size:** 4 chunks of 1,200 characters made a prompt of about 1,000 tokens.
+
+### Trade-offs
+
+- **Retrieval is the usual weak point.** If the right chunk isn't found, the best model can't answer.
+  That's why `POST /api/rag/search` exists: check retrieval before blaming the model.
+- **Semantic search misses exact terms** like error codes or names; real systems often combine it with
+  keyword search (*hybrid search*).
+- **Reranking**: a second, slower pass that re-orders the top results, often with a model that reads
+  the question and the chunk together. Planned as the follow-up of this step, with long-term memory.
+- **The documents are prompt text**, so a document can contain instructions aimed at the model
+  (*prompt injection*): step 8, guardrails.
+
+### In Python
+
+```python
+import numpy as np
+from openai import OpenAI   # pip install openai numpy
+
+client = OpenAI(base_url="http://localhost:11434/v1", api_key="ollama")
+
+def embed(texts):
+    r = client.embeddings.create(model="nomic-embed-text", input=texts)
+    v = np.array([d.embedding for d in r.data])
+    return v / np.linalg.norm(v, axis=1, keepdims=True)      # length 1: cosine = dot product
+
+chunks = ["At most 2 models are loaded at once.", "Claude costs about $0.004 per request at worst."]
+vectors = embed(["search_document: " + c for c in chunks])
+
+question = "How many models can be in memory?"
+scores = vectors @ embed(["search_query: " + question])[0]
+best = [chunks[i] for i in np.argsort(-scores)[:4]]
+
+sources = "\n\n".join(f"[{i + 1}] {c}" for i, c in enumerate(best))
+answer = client.chat.completions.create(model="llama3.1:8b", temperature=0, messages=[
+    {"role": "system", "content": "Answer only from the numbered sources and cite them like [1]."},
+    {"role": "user", "content": f"Sources:\n\n{sources}\n\nQuestion: {question}"}])
+print(answer.choices[0].message.content)
+```
+
+Libraries such as LangChain and LlamaIndex package these steps (loaders, splitters, vector stores);
+writing them once by hand shows what they do.
+

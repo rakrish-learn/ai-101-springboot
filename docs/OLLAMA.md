@@ -107,6 +107,7 @@ Models used in this project:
 |---|---|---|---|
 | `llama3.1:8b` (default) | 4.9 GB | tools | Llama 3.1 Community License |
 | `llama3.2:1b` | 1.3 GB | tools | Llama 3.2 Community License: the same terms, plus no rights to its *multimodal* models for individuals and companies based in the EU (end users of a product are not affected) |
+| `nomic-embed-text` | 274 MB | embeddings only (137M parameters, 768 numbers per vector) | Apache 2.0 |
 | `qwen3.5:9b` (to pull) | about 7 GB | tools, thinking, images | check after pulling |
 | `gemma4:e4b` (to pull) | about 7 to 10 GB | tools, thinking, images, audio | check after pulling |
 

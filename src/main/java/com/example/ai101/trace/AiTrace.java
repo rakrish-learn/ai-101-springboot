@@ -68,6 +68,11 @@ public final class AiTrace {
         return String.format(Locale.ROOT, "%.1f s", nanos / 1e9);
     }
 
+    /** Seconds with one decimal, as a number for response bodies. */
+    public static double secondsValue(long nanos) {
+        return Math.round(nanos / 1e8) / 10.0;
+    }
+
     private static String cut(String s, int max) {
         if (s == null || max <= 0 || s.length() <= max) return s;
         return s.substring(0, max) + "… (" + (s.length() - max) + " more chars)";

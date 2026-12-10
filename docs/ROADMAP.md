@@ -40,13 +40,13 @@ structured output, RAG, agents, evaluation, production), as opposed to training 
 | 3 | **Structured output** | Getting reliable JSON back: schemas, validation, retries. Prompt vs JSON mode vs schema enforcement, on Ollama and Claude. Learned: valid isn't correct. | ✅ |
 | 4 | **LLM fundamentals review** | Hands-on: tokens and token counts, next-token prediction and hallucination, temperature experiments, context window limits, parameters and quantization, model licenses. Learned: hallucination is a likely-sounding guess (8% for "185" became an invented year at temperature 1); a too-small context window cuts the start silently. [Takeaways](takeaways/04-llm-fundamentals.md). | ✅ |
 | 5 | **Multiple models** | The OpenAI-compatible API as the common interface: all text generation goes through it, Ollama's own API only for model details, memory and the lab. Choosing the model per conversation, a model catalog, side-by-side comparison, at most 2 models in memory, reasoning ("thinking") models. Learned: the 1B is 3× faster but failed arithmetic and grammar, a tool fixed the arithmetic, and the 8B failed the reasoning puzzle too. Qwen 3.5 and Gemma 4 runs to come after downloading. Optional paid hosted models later. [Takeaways](takeaways/05-multiple-models.md). | ✅ |
-| 6 | **Multimodal** | Vision models: describe a photo, read a receipt (local) | ⏭ |
+| 6 | **Multimodal** | Vision models: describe a photo, read a receipt (local). Waits for a model that reads images (qwen3.5:9b or gemma4:e4b), downloaded on a faster network; step 7 goes first. | ⬜ |
 
 ### Phase 2: Knowledge
 
 | # | Step | What you learn | Status |
 |---|---|---|---|
-| 7 | **RAG** | Embeddings, chunking, vector search, citations, reranking. Long-term memory with the same technique. | ⬜ |
+| 7 | **RAG** | Embeddings, chunking, vector search, citations, reranking. Long-term memory with the same technique. **Core built** (done before step 6, which waits for a model that reads images): embeddings with `nomic-embed-text`, chunking at headings, an in-memory vector store, answers with citations, an embeddings lab. Learned: the prefixes and the chunk size change what's found; a citation isn't proof; embeddings measure topic, not truth (negation barely moves them). [Takeaways](takeaways/07-rag.md). Next in this step: reranking and long-term memory. | ⏭ |
 
 ### Phase 3: Quality and safety
 

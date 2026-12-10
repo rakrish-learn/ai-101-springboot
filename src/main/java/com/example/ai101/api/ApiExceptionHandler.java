@@ -40,6 +40,11 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(404).body(Map.of("error", e.getMessage()));
     }
 
+    @ExceptionHandler(com.example.ai101.rag.DocumentNotFoundException.class)
+    public ResponseEntity<Map<String, String>> noDocument(com.example.ai101.rag.DocumentNotFoundException e) {
+        return ResponseEntity.status(404).body(Map.of("error", e.getMessage()));
+    }
+
     /** No valid JSON after every attempt: the attempts show what the model replied and why it was rejected. */
     @ExceptionHandler(ExtractionFailedException.class)
     public ResponseEntity<Map<String, Object>> extractionFailed(ExtractionFailedException e) {

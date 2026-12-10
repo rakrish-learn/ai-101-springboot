@@ -12,20 +12,21 @@ to open for what. The code is in `src/main/java/com/example/ai101/`.
  ┌──────────────────────────── Spring Boot app (localhost:8080) ────────────────────────────┐
  │                                                                                           │
  │  Endpoints:  /api/chat  /api/tools/chat  /api/llama/...  /api/prompts  /api/extract       │
- │              /api/compare   /api/models   /api/lab/...   /api/claude/... (PAID)           │
+ │              /api/rag/...  /api/compare  /api/models  /api/lab/...  /api/claude/... (PAID)│
  │                                                                                           │
- │  Shared:     api/  conversation/  tools/  trace/  prompts/  extract/                      │
+ │  Shared:     api/  conversation/  tools/  trace/  prompts/  extract/  rag/                │
  │                                                                                           │
  │  ┌──────────────────────┐    ┌──────────────────────┐    ┌──────────────────────┐         │
  │  │ openaicompat/        │    │ ollama/              │    │ claude/              │         │
  │  │ GENERATE TEXT        │    │ HOST & INSPECT       │    │ PAID                 │         │
  │  │ chat, tools,         │───▶│ model catalog,       │    │ chat, tools, extract │         │
  │  │ prompts, extract,    │uses│ memory guard (max 2),│    │ through the          │         │
- │  │ compare              │    │ lab                  │    │ Anthropic SDK        │         │
+ │  │ compare, embeddings  │    │ lab                  │    │ Anthropic SDK        │         │
  │  └──────────┬───────────┘    └──────────┬───────────┘    └──────────┬───────────┘         │
  └─────────────┼───────────────────────────┼───────────────────────────┼─────────────────────┘
                │ POST /v1/chat/completions │ /api/show  /api/tags      │ HTTPS
-               │ (the OpenAI format)       │ /api/ps    /api/generate  │
+               │ POST /v1/embeddings       │ /api/ps    /api/generate  │
+               │ (the OpenAI format)       │                           │
                │                           │ /api/chat (lab only)      │
                ▼                           ▼  (Ollama's own format)    ▼
  ┌─────────────────────────────────────────────────────┐   ┌──────────────────────────┐
@@ -72,6 +73,25 @@ Plain chat (`/api/chat`) is the same without tools: one model call. Prompt templ
 output and the comparison skip the conversation and go straight to step 3. The Claude path has the same
 shape: `ClaudeController` → `ClaudeToolChatService` → the Anthropic SDK and `ToolRunner`.
 
+## A RAG question, step by step
+
+`POST /api/rag/ask` with `{"question": "What does models.max-loaded do?"}`, after
+`POST /api/rag/index-docs` has cut the docs into chunks and stored one vector per chunk:
+
+```
+1. RagService            embeds the question: POST /v1/embeddings (nomic-embed-text, with "search_query: ")
+2. InMemoryVectorStore   compares the question's vector with every chunk's vector (cosine similarity)
+                         and keeps the best 4
+3. RagService            builds the prompt: the instructions (answer only from the sources, cite them),
+                         then "[1] README.md > Configuration" + its text, [2] ..., then the question
+4. OpenAiCompatClient    POST /v1/chat/completions (llama3.1:8b, temperature 0)
+5. RagService            reads the [n] citations out of the answer
+6. Response              {"answer", "citations", "sources" (with scores), "model", "usage", "seconds"}
+```
+
+Both models are in memory at once: the embedding model and the chat model, which is exactly the
+2-model limit.
+
 ## Which folder?
 
 | You want to... | Open |
@@ -82,6 +102,7 @@ shape: `ClaudeController` → `ClaudeToolChatService` → the Anthropic SDK and 
 | change anything about Claude | `claude/` |
 | add a tool | `tools/` |
 | change conversation memory (limits, expiry) | `conversation/` |
+| change RAG: chunking, the vector store, retrieval, the answer prompt | `rag/` (embeddings call: `openaicompat/`) |
 | change the extraction tasks or the validate-and-retry loop | `extract/` (tasks: `src/main/resources/extract/`) |
 | change the prompt templates | `prompts/` (templates: `src/main/resources/prompts/`) |
 | change request/response records or common errors | `api/` |

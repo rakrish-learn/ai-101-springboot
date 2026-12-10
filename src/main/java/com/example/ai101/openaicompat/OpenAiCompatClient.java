@@ -124,6 +124,47 @@ public class OpenAiCompatClient {
         return new Reply(message, usage, elapsed);
     }
 
+    /** What an embeddings call returns: one vector per input, in input order. */
+    public record Embeddings(List<float[]> vectors, Integer promptTokens, long nanos) {}
+
+    /**
+     * POST /v1/embeddings: one vector per text. An embedding model turns text into a list of numbers, so that texts
+     * with similar meaning get vectors that point in similar directions.
+     */
+    public Embeddings embed(String model, List<String> texts) {
+        if (guard != null) guard.beforeCall(model);
+        AiTrace.modelCall();
+        AiTrace.log.info("→ openai-compatible {}: embeddings for {} text(s)", model, texts.size());
+        long start = System.nanoTime();
+        String raw;
+        try {
+            raw = http.post().uri("/embeddings").contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("model", model, "input", texts)).retrieve().body(String.class);
+        } catch (HttpClientErrorException e) {
+            throw clientError(model, e);
+        }
+        long elapsed = System.nanoTime() - start;
+        JsonNode root = raw == null || raw.isBlank() ? null : JSON.readTree(raw);
+        if (root == null || root.path("data").size() != texts.size()) {
+            throw new IllegalStateException("The model server returned " + (root == null ? "no" : root.path("data").size())
+                    + " embedding(s) for " + texts.size() + " text(s).");
+        }
+        float[][] ordered = new float[texts.size()][];
+        int position = 0;
+        for (JsonNode item : root.path("data")) {
+            int index = item.has("index") ? item.path("index").asInt() : position;
+            JsonNode numbers = item.path("embedding");
+            float[] vector = new float[numbers.size()];
+            for (int i = 0; i < vector.length; i++) vector[i] = (float) numbers.get(i).asDouble();
+            ordered[index] = vector;
+            position++;
+        }
+        Integer tokens = root.path("usage").has("prompt_tokens") ? root.path("usage").path("prompt_tokens").asInt() : null;
+        AiTrace.log.info("← openai-compatible {}: {} vector(s) of {} numbers (tokens in {}, {})", model, ordered.length,
+                ordered[0].length, tokens == null ? "?" : tokens, AiTrace.seconds(elapsed));
+        return new Embeddings(List.of(ordered), tokens, elapsed);
+    }
+
     @SuppressWarnings("unchecked")
     private static Object responseFormatType(Map<String, Object> extra) {
         return extra.get("response_format") instanceof Map<?, ?> f ? ((Map<String, Object>) f).get("type") : "?";
