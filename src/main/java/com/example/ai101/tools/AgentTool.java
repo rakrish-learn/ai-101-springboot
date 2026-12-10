@@ -9,7 +9,7 @@ import java.util.Map;
 /**
  * A tool a model can ask the app to run. Every Spring bean implementing this interface is offered to every
  * provider automatically: add a new tool by adding a new {@code @Component}. The tool is described once
- * here; {@link #claudeDefinition()} and {@link #ollamaDefinition()} turn that description into each
+ * here; {@link #claudeDefinition()} and {@link #openAiDefinition()} turn that description into each
  * provider's format.
  */
 public interface AgentTool {
@@ -43,8 +43,11 @@ public interface AgentTool {
                 .build();
     }
 
-    /** The same tool in the "function" format Ollama expects. */
-    default Map<String, Object> ollamaDefinition() {
+    /**
+     * The tool in the OpenAI-compatible "function" format, used for every local model (Ollama's own API uses the
+     * same shape).
+     */
+    default Map<String, Object> openAiDefinition() {
         return Map.of(
                 "type", "function",
                 "function", Map.of(

@@ -4,29 +4,33 @@
 
 Spring Boot 4 chat app with two model providers:
 
-- **Local Llama** through [Ollama](https://ollama.com): the default, free per call
+- **Local models** through [Ollama](https://ollama.com): the default, free per call. `llama3.1:8b`
+  unless a request chooses another installed model. The app talks to them in the OpenAI-compatible
+  format, the common standard of model servers.
 - **Claude** through the official [Anthropic Java SDK](https://github.com/anthropics/anthropic-sdk-java):
   used only when the URL names it, billed per call
 
 Built so far: chat with conversation memory, tool calling, system prompts, sampling options, prompt
-templates and structured output (validated JSON, with retries), with every request to the model
-visible in the log.
+templates, structured output (validated JSON, with retries), an LLM fundamentals lab, and several
+local models side by side, with every request to the model visible in the log.
 
 This project is a step-by-step way to learn AI engineering:
 - **[docs/ROADMAP.md](docs/ROADMAP.md):** the plan, step by step, with status
 - **[docs/concepts.md](docs/concepts.md):** learning notes for each concept, with Python equivalents
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md):** how the app is put together, with diagrams
 - **[docs/OLLAMA.md](docs/OLLAMA.md):** installing, running and managing local models
 
 ## Endpoints
 
-The model is chosen by the URL path:
+The provider is chosen by the URL path: local by default, Claude only when the path says
+`/api/claude`. On the local chat endpoints, `"model"` chooses the model.
 
 | Path | Model | Tools | Cost |
 |---|---|---|---|
-| `POST /api/chat` | Llama (default) | no | free |
-| `POST /api/tools/chat` | Llama (default) | yes | free |
-| `POST /api/llama/chat` | Llama | no | free |
-| `POST /api/llama/tools/chat` | Llama | yes | free |
+| `POST /api/chat` | local: `llama3.1:8b`, or `"model"` | no | free |
+| `POST /api/tools/chat` | local: `llama3.1:8b`, or `"model"` | yes | free |
+| `POST /api/llama/chat` | the same as `/api/chat` (the original name) | no | free |
+| `POST /api/llama/tools/chat` | the same as `/api/tools/chat` | yes | free |
 | `POST /api/claude/chat` | Claude | no | **paid** |
 | `POST /api/claude/tools/chat` | Claude | yes | **paid** |
 | `GET` / `DELETE /api/llama/conversations/{id}` | - | - | free |
@@ -34,40 +38,48 @@ The model is chosen by the URL path:
 | `GET` / `DELETE /api/claude/conversations/{id}` | - | - | free (no Claude call) |
 | `DELETE /api/claude/conversations` (all) | - | - | free (no Claude call) |
 | `GET /api/prompts` | - | - | free (lists the templates) |
-| `POST /api/prompts/{name}` | Llama | no | free |
+| `POST /api/prompts/{name}` | `llama3.1:8b` | no | free |
 | `GET /api/extract` | - | - | free (lists the tasks and schemas) |
-| `POST /api/extract/{task}` | Llama | no | free |
+| `POST /api/extract/{task}` | `llama3.1:8b` | no | free |
 | `POST /api/claude/extract/{task}` | Claude | no | **paid** (1 to 3 calls) |
-| `POST /api/lab/tokens` | Llama (+ Claude's token counter) | - | free |
-| `POST /api/lab/next-tokens`, `/temperature`, `/context` | Llama | no | free |
-| `GET /api/lab/model` | Llama | - | free |
+| `POST /api/lab/tokens` | local, or `"model"` (+ Claude's token counter) | - | free |
+| `POST /api/lab/next-tokens`, `/temperature`, `/context` | local, or `"model"` | no | free |
+| `GET /api/lab/model` | local, or `?name=` | - | free |
+| `GET /api/models` | - | - | free (lists the installed models) |
+| `POST /api/compare` | 1 or 2 local models | no | free |
 
-Request body: `{"message": "...", "conversationId": "...", "system": "...", "options": {...}}`. Only
-`message` is required. `conversationId` continues a conversation (see
-[Conversation memory](#conversation-memory)); `system` and `options` are explained in
-[Prompt engineering](#prompt-engineering). Responses include `model`, so you can always see which
-model answered, and the `conversationId` to continue with:
+Request body: `{"message": "...", "conversationId": "...", "system": "...", "options": {...},
+"model": "...", "reasoningEffort": "..."}`. Only `message` is required. `conversationId` continues a
+conversation (see [Conversation memory](#conversation-memory)); `system` and `options` are explained in
+[Prompt engineering](#prompt-engineering); `model` and `reasoningEffort` in
+[Multiple models](#multiple-models). On Claude, whose model is fixed, `model` and `reasoningEffort`
+return **400**. Responses say which model answered, its thinking (if any), the tokens used, how long
+the turn took, and the `conversationId` to continue with:
 
 ```json
-{"model":"llama3.1:8b","reply":"...","conversationId":"546490cd-..."}
-{"model":"llama3.1:8b","reply":"...","toolCalls":[{"name":"calculate","input":{...},"output":"...","error":false}],"conversationId":"..."}
+{"model":"llama3.1:8b","reply":"...","thinking":null,"usage":{"promptTokens":41,"completionTokens":10},"seconds":1.2,"conversationId":"546490cd-..."}
+{"model":"llama3.2:1b","reply":"...","thinking":null,"toolCalls":[{"name":"calculate","input":{...},"output":"1591","error":false}],"usage":{...},"seconds":0.4,"conversationId":"..."}
 ```
 
-Errors: **400** bad input, a conversation used on the wrong endpoint or with a different system prompt,
-or `options` sent to Claude; **404** unknown or expired conversation, unknown prompt template or extraction task;
+Claude's responses are `{"model", "reply", "conversationId"}` (plus `toolCalls`).
+
+Errors: **400** bad input, a conversation used on the wrong endpoint or with a different system prompt
+or model, `options`, `model` or `reasoningEffort` sent to Claude, `options.num_ctx` on chat, or a local
+model that isn't installed; **404** unknown or expired conversation, unknown prompt template or extraction task;
 **409** conversation busy with another request; **422** model refused, the tool loop gave up, or no
 valid JSON after every attempt.
 
-If Ollama isn't running, Llama endpoints return **503**. They never fall back to Claude.
+If Ollama isn't running, the local endpoints return **503**. They never fall back to Claude.
 
 ## Requirements
 - Java 21+
 - Maven 3.9+
-- Ollama, for the Llama endpoints:
+- Ollama, for the local endpoints:
   ```sh
   brew install ollama
   ollama serve                 # or: brew services start ollama  (starts at login)
   ollama pull llama3.1:8b      # ~4.9 GB, once
+  ollama pull llama3.2:1b      # ~1.3 GB, optional: a small model to compare with
   ```
   What each step does, how to check Ollama is running, other models and troubleshooting:
   [docs/OLLAMA.md](docs/OLLAMA.md). Note that a hand-started `ollama serve` stops when you log out or
@@ -180,7 +192,7 @@ curl -s localhost:8080/api/chat -H 'Content-Type: application/json' \
 | `temperature` | 0 to 2 | 0 = always the most likely word: focused and repeatable. Higher = more varied, and more likely to go wrong. |
 | `top_p` | above 0, up to 1 | Only the most likely words, up to this total probability, are candidates. Usually change this *or* temperature. |
 | `seed` | any number | Same seed + same prompt + same settings = the same answer |
-| `num_ctx` | 256 or more | The context window in tokens: the most the model reads. Not a sampling setting, but sent the same way. A longer input is cut silently (see the [lab](#llm-fundamentals-lab)). |
+| `num_ctx` | 256 or more | The context window in tokens: the most the model reads. Not a sampling setting. Only the lab takes it (`POST /api/lab/context`); chat returns **400**, because the OpenAI-compatible format has no such field. A longer input is cut silently (see the [lab](#llm-fundamentals-lab)). |
 
 All are optional. With `temperature: 0` and `seed: 42`, the request above gave "Brewed Awakening Co."
 twice in a row. A value out of range returns **400**.
@@ -248,11 +260,11 @@ curl -s localhost:8080/api/extract/contact -H 'Content-Type: application/json' \
 
 **Modes** (`"mode"` in the request). The prompt always includes the schema; only enforcement differs:
 
-| Mode | Ollama sends | Guarantee |
+| Mode | The app sends (`response_format`, the standard field) | Guarantee |
 |---|---|---|
-| `schema` (default) | `format: <the JSON Schema>` | The shape is enforced while the model writes |
-| `json` | `format: "json"` | Valid JSON, but any shape |
-| `prompt` | no `format` | None: just asked for |
+| `schema` (default) | `{"type": "json_schema", "json_schema": {"schema": <the JSON Schema>, ...}}` | The shape is enforced while the model writes |
+| `json` | `{"type": "json_object"}` | Valid JSON, but any shape |
+| `prompt` | nothing | None: just asked for |
 
 **Every answer is validated** against the full schema, then **retried** if it fails. The errors go back
 to the model ("Your reply was not valid: /rating: must have a maximum value of 5. Reply again..."),
@@ -340,41 +352,96 @@ Pro with `llama3.1:8b`:
 it has its own per-minute limit) but needs an API key. Without one, the response still has the Llama
 count, and `claude.error` says why Claude wasn't counted. Send `"claude": false` to skip it.
 
+## Multiple models
+
+Any model you have pulled with Ollama can answer: add `"model"` to a chat request. No restart.
+
+```sh
+curl -s localhost:8080/api/models                     # what's installed, and what's in memory
+curl -s localhost:8080/api/chat -H 'Content-Type: application/json' \
+  -d '{"message":"What is 37 * 43?","model":"llama3.2:1b"}'
+# {"model":"llama3.2:1b","reply":"741","thinking":null,"usage":{...},"seconds":1.5,"conversationId":"..."}
+```
+
+- **`GET /api/models`** lists every installed model: family, parameters, quantization, file size,
+  context length, capabilities (tools, thinking, vision), license, and whether it's loaded and how much
+  memory it takes.
+- **A conversation keeps its model.** Leave `"model"` out to continue with it; a different one returns
+  **400** (start a new conversation instead). Leave it out on a new conversation for the default,
+  `ollama.model`.
+- **`"reasoningEffort"`** (`"none"`, `"low"`, `"medium"`, `"high"`) asks a *thinking* model to reason
+  before answering, or not at all. The reasoning comes back in `thinking`, once: it isn't kept in the
+  conversation. It costs tokens and time. Models that can't think ignore it.
+- **At most 2 models in memory** (`models.max-loaded`). Before loading a third, the app unloads the one
+  used longest ago. Each loaded model takes its file plus room for its context (`llama3.2:1b`: 2.6 GB,
+  `llama3.1:8b`: 9.2 GB), and the limit leaves the rest of the machine free.
+- **`POST /api/compare`** sends one prompt to 1 or 2 models at temperature 0 and returns each answer
+  with its thinking, token counts and seconds (`includedLoading` says whether loading the model was
+  part of it).
+
+```json
+{"prompt": "What is 37 * 43? Answer with the number only.", "models": ["llama3.2:1b", "llama3.1:8b"]}
+```
+
+Results from real runs, `llama3.2:1b` (1.2 billion parameters, 1.3 GB) against `llama3.1:8b` (8
+billion, 4.9 GB), both at temperature 0:
+
+| Prompt | 1B | 8B |
+|---|---|---|
+| 37 × 43 (1591) | 741 ❌ | 1591 ✅ |
+| 37 × 43 with the calculator tool | 1591 ✅ | 1591 ✅ |
+| Translate a sentence into German | "die Treffen" ❌ (wrong article) | correct ✅ |
+| Who wrote *The Remains of the Day*? | ✅ | ✅ |
+| Bat and ball cost $1.10, the bat costs $1 more: the ball? (5 cents) | 5 cents ✅ | 5 cents ✅ |
+| The ringed planets in order from the Sun | Saturn before Jupiter ❌ | Saturn before Jupiter ❌ |
+| Sam (a girl) has 3 brothers, each has 2 sisters: how many sisters has Sam? (1) | 0 ❌ | 3 ❌ |
+
+The 1B wrote about 3 times faster (about 155 tokens/s against 50). It's fine for simple facts, weak at
+arithmetic, grammar and reasoning, and a tool fixes the arithmetic. Neither solved the reasoning puzzle:
+that's what *thinking* models are for (to try once `qwen3.5:9b` is pulled; see
+[docs/OLLAMA.md](docs/OLLAMA.md#trying-other-models)).
+
+The lab takes a model too: `"model"` in its request bodies, `?name=` on `GET /api/lab/model`. The
+background is in [concepts.md, section 5](docs/concepts.md#5-multiple-models).
+
 ## Seeing what's sent to the model
 
 Every call to a model is logged to the console (the IDE's Run window), step by step. One
-`/api/tools/chat` request looks like this (timestamps and prefixes shortened):
+`/api/tools/chat` request looks like this (timestamps and prefixes shortened; the system prompt is the
+default one):
 
 ```
-INFO  req-61c4 → POST /api/tools/chat
-INFO  req-61c4 user: "What is 6 * 7?"
-INFO  req-61c4 round 1
-INFO  req-61c4 → ollama llama3.1:8b: 1 message(s), tools [calculate, get_current_time]
-DEBUG req-61c4 ollama request JSON:   { ...exact JSON sent... }
-DEBUG req-61c4 ollama response JSON:  { ...exact JSON received... }
-INFO  req-61c4 ← ollama: tool call(s) [calculate {expression=6 * 7}] (tokens in 306 (305 from cache) / out 19, 0.5 s)
-INFO  req-61c4 tool calculate {expression=6 * 7} → 42
-INFO  req-61c4 round 2
-INFO  req-61c4 → ollama llama3.1:8b: 3 message(s), tools [calculate, get_current_time]
-INFO  req-61c4 ← ollama: answer "The result of 6 * 7 is 42." (tokens in 94 (93 from cache) / out 13, 0.3 s)
-INFO  req-61c4 ← 200 in 0.8 s, 2 model call(s), 1 tool call(s)
+INFO  req-db2f → POST /api/tools/chat
+INFO  req-db2f user: "What is 37 * 43? Use the calculator."
+INFO  req-db2f conversation c9ef0e97-... on llama3.2:1b (0 earlier message(s))
+INFO  req-db2f round 1
+INFO  req-db2f → openai-compatible llama3.2:1b: 1 message(s) + system prompt "You are a helpful assistant...", 2 tool(s)
+DEBUG req-db2f openai-compatible request JSON:   { ...exact JSON sent... }
+DEBUG req-db2f openai-compatible response JSON:  { ...exact JSON received... }
+INFO  req-db2f ← openai-compatible llama3.2:1b: tool call(s) [calculate {"expression":"37 * 43"}] (tokens in 318 / out 19, 0.2 s)
+INFO  req-db2f tool calculate {expression=37 * 43} → 1591
+INFO  req-db2f round 2
+INFO  req-db2f → openai-compatible llama3.2:1b: 3 message(s) + system prompt "You are a helpful assistant...", 2 tool(s)
+INFO  req-db2f ← openai-compatible llama3.2:1b: answer "The calculation of 37 * 43 is 1591." (tokens in 109 / out 14, 0.1 s)
+INFO  req-db2f ← 200 in 0.4 s, 2 model call(s), 1 tool call(s)
 ```
+
+A thinking model's lines also show `after thinking "..."`; a model the app had to make room for shows
+`unloading <model> ... before loading <model>`.
 
 How to read it:
 - **`req-61c4`** groups the lines of one request, even when several requests run at once.
 - **`→` / `←`** mark what goes to the model and what comes back.
 - **Rounds** are the tool loop. In round 1 the model asks for a tool instead of answering. The app runs
   the tool, adds the result to the conversation (now 3 messages), and asks again.
-- **Tokens in / out** are Ollama's own statistics (`prompt_eval_count` and `eval_count` in the response
-  JSON). The app sends the whole conversation *and* the tool definitions on every call, because the model
-  remembers nothing between calls. **From cache** (`prompt_eval_cached_count`) is the part of the input
-  Ollama reused from an earlier call instead of processing it again, which is why a repeated question
-  answers faster. Ollama's docs don't say exactly how it counts once caching is involved. For example,
-  round 2 above reports fewer input tokens than round 1 even though it sends more, so treat these numbers
-  as Ollama's statistics, not an exact prompt size. Claude reports `input_tokens` / `output_tokens`,
-  which is what it bills by.
-- **The first call after a pause is slower:** Ollama has to load the model into memory first (`load_duration`
-  in the response JSON).
+- **Tokens in / out** are the response's `usage` (`prompt_tokens`, `completion_tokens`). The app sends
+  the whole conversation *and* the tool definitions on every call, because the model remembers nothing
+  between calls. Ollama reuses the part of the input it processed on the previous call (its cache), and
+  then counts only the new part: that's why round 2 above reports fewer input tokens than round 1 even
+  though it sends more. Treat the numbers as Ollama's statistics, not an exact prompt size. Claude
+  reports `input_tokens` / `output_tokens`, which is what it bills by.
+- **The first call after a pause is slower:** Ollama has to load the model into memory first. The
+  standard format has no timings; the lab (Ollama's own API) shows them.
 
 Settings in `application.properties`:
 
@@ -399,7 +466,7 @@ Collection Runner shows pass/fail.
 
 | File | Contents | Cost |
 |---|---|---|
-| `ai-101-springboot.postman_collection.json` | Llama endpoints, conversations, system prompts, options, prompt templates, structured output, the fundamentals lab, and the error checks | free (the lab's token requests also make a free Claude token count, if an API key is set) |
+| `ai-101-springboot.postman_collection.json` | Local endpoints, conversations, system prompts, options, prompt templates, structured output, the fundamentals lab, model choice and comparison, and the error checks. Requests for `qwen3.5:9b` and `gemma4:e4b` need those models pulled first. | free (the lab's token requests also make a free Claude token count, if an API key is set) |
 | `ai-101-springboot-claude-PAID.postman_collection.json` | Claude endpoints | **paid**, every request is billed (except the ones marked free) |
 
 The Claude requests are in their own collection, so running the free one can never call Claude.
@@ -417,18 +484,21 @@ When you add, rename or remove an endpoint, update both the collections and `api
 
 ## How the code is organized
 
-Base package `com.example.ai101`. One package per provider, plus packages shared by both:
+Base package `com.example.ai101`. Diagrams, a request step by step, and a "which folder?" table are in
+**[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
 ```
 com.example.ai101
-├── api/            request/response records, answers, common errors      (shared)
-├── conversation/   conversation memory: store interface + in-memory store  (shared)
-├── tools/          the tools, and ToolRunner that runs them                (shared)
-├── trace/          model traffic logging, request ids                      (shared)
-├── prompts/        prompt templates and /api/prompts                     (local models)
-├── extract/        structured output: tasks, validation, the retry loop  (shared)
-├── lab/            LLM fundamentals experiments: /api/lab               (local models)
-├── ollama/         local models through Ollama (the default, free)
+├── api/            request/response records, answers, common errors       (shared)
+├── conversation/   conversation memory: store interface + in-memory store (shared)
+├── tools/          the tools, and ToolRunner that runs them               (shared)
+├── trace/          model traffic logging, request ids                     (shared)
+├── prompts/        prompt templates and /api/prompts                      (shared)
+├── extract/        structured output: tasks, validation, the retry loop   (shared)
+├── openaicompat/   GENERATE TEXT with local models, in the OpenAI-compatible format:
+│                   chat, tools, prompts, extract, compare
+├── ollama/         HOST & INSPECT local models, with Ollama's own API:
+│                   model catalog, loaded-models limit, lab/ (the fundamentals experiments)
 └── claude/         Claude through the Anthropic SDK (only on /api/claude, paid)
 ```
 
@@ -436,11 +506,12 @@ com.example.ai101
 
 ```
 POST /api/tools/chat
-  → OllamaController            reads the JSON body
-  → OllamaToolChatService       loads the conversation, runs the tool loop, saves the conversation
-      → OllamaClient            one HTTP call per round:  POST http://localhost:11434/api/chat
+  → LocalController             checks the JSON body
+  → LocalChatService            loads the conversation and its model, runs the tool loop, saves the turn
+      → ModelMemoryGuard        makes room in memory if needed (at most 2 models)
+      → OpenAiCompatClient      one HTTP call per round:  POST http://localhost:11434/v1/chat/completions
       → ToolRunner              runs each tool the model asks for
-  ← {"model", "reply", "toolCalls", "conversationId"}
+  ← {"model", "reply", "thinking", "toolCalls", "usage", "seconds", "conversationId"}
 ```
 
 The Claude path is the same shape: `ClaudeController` → `ClaudeToolChatService` → Anthropic SDK and
@@ -455,11 +526,15 @@ The Claude path is the same shape: `ClaudeController` → `ClaudeToolChatService
 | `api/ModelOptions` | Sampling settings (temperature, top_p, seed) and the context window (num_ctx) for local models |
 | `api/ChatAnswer`, `api/ToolAnswer` | What the chat services return to the controllers |
 | `api/ApiExceptionHandler` | Common errors: 400, 404, 409, 422 |
-| `ollama/OllamaController` | `/api/chat`, `/api/tools/chat`, `/api/llama/...` (the URLs keep "llama", the default model) |
-| `ollama/OllamaChatService` | Plain chat: one call, no tools |
-| `ollama/OllamaToolChatService` | Tool-use loop |
-| `ollama/OllamaClient`, `ollama/OllamaConfig` | HTTP client for Ollama's API (no SDK needed): chat, plus token counting and model details for the lab; conversation store |
-| `ollama/OllamaExceptionHandler` | Ollama errors: 503 not running, 502 model missing |
+| `openaicompat/LocalController` | `/api/chat`, `/api/tools/chat`, `/api/llama/...` (the original names) and the local conversations |
+| `openaicompat/LocalChatService` | Chat with any local model, with or without tools; a conversation keeps its model |
+| `openaicompat/OpenAiCompatClient`, `openaicompat/OpenAiCompatConfig`, `openaicompat/OpenAiCompatApi` | Client for the OpenAI-compatible API (`POST /v1/chat/completions`), its settings and conversation store, its wire format |
+| `openaicompat/OpenAiCompatStructuredModel`, `openaicompat/LocalExtractController` | Structured output through `response_format`; `POST /api/extract/{task}` |
+| `openaicompat/Comparer`, `openaicompat/CompareController`, `openaicompat/CompareApi` | `POST /api/compare` |
+| `ollama/OllamaClient`, `ollama/OllamaConfig` | HTTP client for Ollama's own API (no SDK needed): model details, raw calls for the lab |
+| `ollama/ModelCatalog`, `ollama/ModelController`, `ollama/ModelsApi` | `GET /api/models` |
+| `ollama/ModelMemoryGuard` | At most `models.max-loaded` models in memory: unloads the least recently used first |
+| `ollama/OllamaExceptionHandler` | Ollama errors: 503 not running, 502 model missing (lab) |
 | `claude/ClaudeController` | `/api/claude/...` |
 | `claude/ClaudeChatService` | Plain chat: one call, no tools |
 | `claude/ClaudeToolChatService` | Tool-use loop |
@@ -474,9 +549,8 @@ The Claude path is the same shape: `ClaudeController` → `ClaudeToolChatService
 | `extract/ExtractionTasks`, `extract/ExtractionTask` | Reads the task files; validates answers (networknt json-schema-validator) |
 | `extract/StructuredModel` | Interface each provider implements: one call that returns the reply text |
 | `extract/ExtractController` | `GET /api/extract`: the tasks and their schemas |
-| `ollama/OllamaStructuredModel`, `ollama/OllamaExtractController` | Ollama's `format` field; `POST /api/extract/{task}` |
 | `claude/ClaudeStructuredModel`, `claude/ClaudeExtractController` | Claude's structured outputs; `POST /api/claude/extract/{task}` |
-| `lab/Lab`, `lab/LabController`, `lab/LabApi` | The fundamentals experiments: tokens, next-token probabilities, temperature, context window, model file |
+| `ollama/lab/Lab`, `ollama/lab/LabController`, `ollama/lab/LabApi` | The fundamentals experiments: tokens, next-token probabilities, temperature, context window, model file |
 | `claude/ClaudeTokenCounter` | Claude's free `count_tokens` endpoint, minus the message framing |
 | `tools/AgentTool` | Interface every tool implements |
 | `tools/ToolRunner` | Runs a requested tool; any problem becomes an error result for the model |
@@ -487,10 +561,10 @@ Both tool loops work the same way. Each sends the conversation with the tool lis
 the model asks for, sends the results back, and repeats until the model answers. A loop gives up
 after `*.max-tool-rounds` round trips. Only the message format differs:
 
-| | Claude | Ollama |
+| | Claude | OpenAI-compatible (local) |
 |---|---|---|
-| Model asks for a tool | `stop_reason: "tool_use"` + `tool_use` blocks | `message.tool_calls` |
-| Results go back as | `tool_result` blocks in one user message | one `role: "tool"` message per call |
+| Model asks for a tool | `stop_reason: "tool_use"` + `tool_use` blocks | `message.tool_calls`, arguments as a JSON *string* |
+| Results go back as | `tool_result` blocks in one user message, with the call's id | one `role: "tool"` message per call, with its `tool_call_id` |
 
 ## Tools
 
@@ -510,8 +584,8 @@ Create a Spring `@Component` that implements `AgentTool`. Give it:
 - `execute(input)`: the code that runs
 
 It's picked up automatically and offered to both providers. `claudeDefinition()` builds the Claude format
-(strict mode: every property required, no extra properties) and `ollamaDefinition()` builds the Ollama
-format.
+(strict mode: every property required, no extra properties) and `openAiDefinition()` builds the
+OpenAI-compatible format used for every local model.
 
 Throw `IllegalArgumentException` for bad input. The message goes back to the model as an error
 result so it can correct itself.
@@ -523,9 +597,12 @@ In `src/main/resources/application.properties`:
   this machine, because the `/api/claude` endpoints are billed and have no login. Remove the line
   only if other machines need access, and add authentication first.
 
-- **Llama:** `ollama.model` (any Ollama model with tool support, e.g. `llama3.1:8b`,
-  `llama3.1:70b`), `ollama.base-url`, `ollama.timeout`
+- **Local models:** `ollama.model` (the default model, e.g. `llama3.1:8b`; a request can choose another),
+  `openaicompat.base-url` (where text is generated: Ollama's OpenAI-compatible API,
+  `http://localhost:11434/v1`), `openaicompat.api-key` (empty for Ollama; hosted providers need one),
+  `ollama.base-url` (Ollama's own API, for the catalog, the memory limit and the lab), `ollama.timeout`
 - **Claude:** `claude.model`, `claude.max-tokens`
+- **Several models:** `models.max-loaded` (2), the most models in memory at once
 - **Both:** `*.max-tool-rounds`, `chat.system-prompt` (the default system prompt; empty = none)
 
 Limits that protect cost and time (the reason for each value is also in `application.properties`):
@@ -536,6 +613,7 @@ Limits that protect cost and time (the reason for each value is also in `applica
 | `claude.max-tool-rounds` | 3 | Each round is a paid call, plus one final call: at most 4 calls. Claude can ask for several tools in one round, so most questions need 1 round. More usually means it's stuck. |
 | `ollama.max-tool-rounds` | 5 | Free, but small local models sometimes repeat a tool call, and each round takes seconds. |
 | `extract.max-attempts` | 3 | First try plus two retries with the errors. A model that can't fix its JSON after two rounds of feedback rarely does on the third; on Claude every attempt is billed. |
+| `models.max-loaded` | 2 | Each loaded model takes its file size plus room for the context (Llama 8B: 9.2 GB); two leaves most of the memory for other work. The least recently used one is unloaded first. |
 | `conversation.max-messages` | 20 | About 10 question/answer pairs. Every kept message is resent, and on Claude billed, on every turn. |
 | `conversation.idle-timeout` | 30m | Long enough to pause and come back; abandoned conversations don't pile up. |
 | `conversation.max-conversations` | 1000 | Per provider. Bounds the app's memory use; the least recently used conversation is dropped first. |

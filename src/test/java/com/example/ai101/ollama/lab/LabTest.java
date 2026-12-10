@@ -1,7 +1,7 @@
-package com.example.ai101.lab;
+package com.example.ai101.ollama.lab;
 
 import com.example.ai101.claude.ClaudeTokenCounter;
-import com.example.ai101.lab.LabApi.*;
+import com.example.ai101.ollama.lab.LabApi.*;
 import com.example.ai101.ollama.OllamaClient;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;

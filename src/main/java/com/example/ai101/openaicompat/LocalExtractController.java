@@ -1,19 +1,19 @@
-package com.example.ai101.ollama;
+package com.example.ai101.openaicompat;
 
 import com.example.ai101.extract.ExtractApi.ExtractRequest;
 import com.example.ai101.extract.ExtractApi.ExtractResponse;
 import com.example.ai101.extract.Extractor;
 import org.springframework.web.bind.annotation.*;
 
-/** Structured output from the local model: text in, validated JSON out. Free per call. */
+/** Structured output from the local model (default ollama.model): text in, validated JSON out. Free per call. */
 @RestController
 @RequestMapping("/api/extract")
-public class OllamaExtractController {
+public class LocalExtractController {
 
     private final Extractor extractor;
-    private final OllamaStructuredModel model;
+    private final OpenAiCompatStructuredModel model;
 
-    public OllamaExtractController(Extractor extractor, OllamaStructuredModel model) {
+    public LocalExtractController(Extractor extractor, OpenAiCompatStructuredModel model) {
         this.extractor = extractor;
         this.model = model;
     }

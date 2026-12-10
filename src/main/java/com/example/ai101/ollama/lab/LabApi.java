@@ -1,4 +1,4 @@
-package com.example.ai101.lab;
+package com.example.ai101.ollama.lab;
 
 import com.example.ai101.api.ModelOptions;
 
@@ -17,8 +17,17 @@ public final class LabApi {
 
     // --- tokens ---
 
+    /** Every experiment takes an optional {@code model}: any installed local model (default ollama.model). */
+    static String model(String requested, String fallback) {
+        return requested == null || requested.isBlank() ? fallback : requested.strip();
+    }
+
     /** @param claude also count with Claude's tokenizer (free, needs an API key). Default true. */
-    public record TokensRequest(String text, Boolean claude) {}
+    public record TokensRequest(String text, Boolean claude, String model) {
+        public TokensRequest(String text, Boolean claude) {
+            this(text, claude, null);
+        }
+    }
 
     /** {@code tokens} null with an {@code error} when that count wasn't possible. */
     public record TokenCount(String model, Long tokens, Double charactersPerToken, String error) {}
@@ -37,7 +46,11 @@ public final class LabApi {
      * @param maxTokens how many tokens to write (1 to 200, default 30)
      * @param options   default temperature 0, so the most likely token is always the one chosen
      */
-    public record NextTokensRequest(String prompt, Integer top, Integer maxTokens, ModelOptions options) {}
+    public record NextTokensRequest(String prompt, Integer top, Integer maxTokens, ModelOptions options, String model) {
+        public NextTokensRequest(String prompt, Integer top, Integer maxTokens, ModelOptions options) {
+            this(prompt, top, maxTokens, options, null);
+        }
+    }
 
     /** {@code probability} in percent. */
     public record Candidate(String token, double probability) {}
@@ -54,7 +67,12 @@ public final class LabApi {
      * @param temperatures default [0, 0.7, 1.5]; at most 5, each 0 to 2
      * @param maxTokens    longest answer (1 to 200, default 60)
      */
-    public record TemperatureRequest(String prompt, Integer runs, List<Double> temperatures, Integer maxTokens) {}
+    public record TemperatureRequest(String prompt, Integer runs, List<Double> temperatures, Integer maxTokens,
+                                     String model) {
+        public TemperatureRequest(String prompt, Integer runs, List<Double> temperatures, Integer maxTokens) {
+            this(prompt, runs, temperatures, maxTokens, null);
+        }
+    }
 
     public record TemperatureResult(double temperature, int distinctAnswers, List<String> answers) {}
 
@@ -66,7 +84,11 @@ public final class LabApi {
      * @param fillerNotes how many filler sentences follow the secret (10 to 3000, default 300, ~14 tokens each)
      * @param numCtx      the context window to use; null for Ollama's default
      */
-    public record ContextRequest(Integer fillerNotes, Integer numCtx) {}
+    public record ContextRequest(Integer fillerNotes, Integer numCtx, String model) {
+        public ContextRequest(Integer fillerNotes, Integer numCtx) {
+            this(fillerNotes, numCtx, null);
+        }
+    }
 
     /**
      * @param textTokens the whole text, counted

@@ -36,8 +36,8 @@ are in [concepts.md](concepts.md).
 | 2 | **Prompt engineering** | System prompts, prompt templates, temperature, few-shot examples, chain-of-thought ("think step by step"). Learned: current Claude models reject sampling settings (temperature, top_p); *effort* replaced them. | ✅ |
 | 3 | **Structured output** | Getting reliable JSON back: schemas, validation, retries. Prompt vs JSON mode vs schema enforcement, on Ollama and Claude. Learned: valid isn't correct. | ✅ |
 | 4 | **LLM fundamentals review** | Hands-on: tokens and token counts, next-token prediction and hallucination, temperature experiments, context window limits, parameters and quantization, model licenses. Learned: hallucination is a likely-sounding guess (8% for "185" became an invented year at temperature 1); a too-small context window cuts the start silently. [Takeaways](takeaways/04-llm-fundamentals.md). | ✅ |
-| 5 | **Multiple models** | The OpenAI-compatible API as a common interface. Trying many open models locally (e.g. Qwen, Gemma, Mistral, Phi, gpt-oss, small DeepSeek) with a model catalog and side-by-side comparison. Reasoning ("thinking") models. Optional paid hosted models (e.g. Kimi, full DeepSeek). Adds URLs that don't name a model (e.g. `/api/local/...`), since `/api/llama/...` serves any local model. | ⏭ |
-| 6 | **Multimodal** | Vision models: describe a photo, read a receipt (local) | ⬜ |
+| 5 | **Multiple models** | The OpenAI-compatible API as the common interface: all text generation goes through it, Ollama's own API only for model details, memory and the lab. Choosing the model per conversation, a model catalog, side-by-side comparison, at most 2 models in memory, reasoning ("thinking") models. Learned: the 1B is 3× faster but failed arithmetic and grammar, a tool fixed the arithmetic, and the 8B failed the reasoning puzzle too. Qwen 3.5 and Gemma 4 runs to come after downloading. Optional paid hosted models later. [Takeaways](takeaways/05-multiple-models.md). | ✅ |
+| 6 | **Multimodal** | Vision models: describe a photo, read a receipt (local) | ⏭ |
 
 ### Phase 2: Knowledge
 

@@ -16,6 +16,10 @@
     {
       "key": "systemConversationId",
       "value": ""
+    },
+    {
+      "key": "localConversationId",
+      "value": ""
     }
   ],
   "event": [
@@ -1931,6 +1935,724 @@
             "exec": [
               "pm.test('Status 400', () => pm.response.to.have.status(400));",
               "pm.test('Explains the error', () => pm.expect(pm.response.json().error).to.be.a('string').and.not.empty);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Models: list installed models",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/models",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "models"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('Lists models with capabilities', () => pm.expect(pm.response.json().models[0].capabilities).to.be.an('array'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Model choice 1/2: chat with llama3.2:1b (start)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"My name is Sam. What is the capital of Australia?\",\n  \"model\": \"llama3.2:1b\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('Says which model answered', () => pm.expect(r.model).to.be.a('string').and.not.empty);",
+              "pm.test('Has a reply and token usage', () => { pm.expect(r.reply).to.be.a('string'); pm.expect(r.usage.completionTokens).to.be.above(0); });",
+              "pm.test('The chosen model answered', () => pm.expect(r.model).to.eql('llama3.2:1b'));",
+              "pm.collectionVariables.set('localConversationId', r.conversationId);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Model choice 2/2: continue - no model needed, it keeps llama3.2:1b",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"What is my name?\",\n  \"conversationId\": \"{{localConversationId}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('Says which model answered', () => pm.expect(r.model).to.be.a('string').and.not.empty);",
+              "pm.test('Has a reply and token usage', () => { pm.expect(r.reply).to.be.a('string'); pm.expect(r.usage.completionTokens).to.be.above(0); });",
+              "pm.test('Same model as turn 1', () => pm.expect(r.model).to.eql('llama3.2:1b'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Model choice: view the conversation (shows its model)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/llama/conversations/{{localConversationId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "llama",
+            "conversations",
+            "{{localConversationId}}"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('Keeps its model', () => pm.expect(pm.response.json().model).to.eql('llama3.2:1b'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Model choice: another model mid-conversation -> 400",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"Hi\",\n  \"conversationId\": \"{{localConversationId}}\",\n  \"model\": \"llama3.1:8b\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 400', () => pm.response.to.have.status(400));",
+              "pm.test('Explains the error', () => pm.expect(pm.response.json().error).to.be.a('string').and.not.empty);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Model choice: delete the conversation",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/llama/conversations/{{localConversationId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "llama",
+            "conversations",
+            "{{localConversationId}}"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Model choice: delete all local conversations",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/llama/conversations",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "llama",
+            "conversations"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('Says how many were deleted', () => pm.expect(pm.response.json().deleted).to.be.a('number'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Model choice: no model -> the default (llama3.1:8b)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"Say hello in five words.\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('Says which model answered', () => pm.expect(r.model).to.be.a('string').and.not.empty);",
+              "pm.test('Has a reply and token usage', () => { pm.expect(r.reply).to.be.a('string'); pm.expect(r.usage.completionTokens).to.be.above(0); });",
+              "pm.test('Default model', () => pm.expect(r.model).to.eql('llama3.1:8b'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Model choice: tools with llama3.2:1b (the calculator fixes its maths)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/tools/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "tools",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"What is 37 * 43? Use the calculator.\",\n  \"model\": \"llama3.2:1b\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('Says which model answered', () => pm.expect(r.model).to.be.a('string').and.not.empty);",
+              "pm.test('Has a reply and token usage', () => { pm.expect(r.reply).to.be.a('string'); pm.expect(r.usage.completionTokens).to.be.above(0); });",
+              "pm.test('Called a tool', () => pm.expect(r.toolCalls).to.be.an('array').that.is.not.empty);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Model choice: model not installed -> 400",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"Hi\",\n  \"model\": \"no-such-model:1b\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 400', () => pm.response.to.have.status(400));",
+              "pm.test('Explains the error', () => pm.expect(pm.response.json().error).to.be.a('string').and.not.empty);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Model choice: num_ctx isn't in the OpenAI API -> 400",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"Hi\",\n  \"options\": {\n    \"num_ctx\": 4096\n  }\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 400', () => pm.response.to.have.status(400));",
+              "pm.test('Explains the error', () => pm.expect(pm.response.json().error).to.be.a('string').and.not.empty);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Compare: 1B vs 8B - arithmetic (37 x 43 = 1591)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/compare",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "compare"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"prompt\": \"What is 37 * 43? Answer with the number only.\",\n  \"models\": [\n    \"llama3.2:1b\",\n    \"llama3.1:8b\"\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('One result per model', () => pm.expect(pm.response.json().results).to.have.lengthOf(2));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Compare: 1B vs 8B - German",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/compare",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "compare"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"prompt\": \"Translate into German: The train was late, so I missed the meeting with my colleague.\",\n  \"models\": [\n    \"llama3.2:1b\",\n    \"llama3.1:8b\"\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('One result per model', () => pm.expect(pm.response.json().results).to.have.lengthOf(2));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Compare: 3 models -> 400 (at most models.max-loaded = 2)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/compare",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "compare"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"prompt\": \"Hi\",\n  \"models\": [\n    \"llama3.2:1b\",\n    \"llama3.1:8b\",\n    \"qwen3.5:9b\"\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 400', () => pm.response.to.have.status(400));",
+              "pm.test('Explains the error', () => pm.expect(pm.response.json().error).to.be.a('string').and.not.empty);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "After pull: qwen3.5:9b, thinking off",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"Sam has 3 brothers. Each brother has 2 sisters. How many sisters does Sam have if Sam is a girl? Answer with the number and one sentence.\",\n  \"model\": \"qwen3.5:9b\",\n  \"reasoningEffort\": \"none\"\n}"
+        },
+        "description": "Needs `ollama pull qwen3.5:9b` first."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('Says which model answered', () => pm.expect(r.model).to.be.a('string').and.not.empty);",
+              "pm.test('Has a reply and token usage', () => { pm.expect(r.reply).to.be.a('string'); pm.expect(r.usage.completionTokens).to.be.above(0); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "After pull: qwen3.5:9b, thinking on (see 'thinking')",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"Sam has 3 brothers. Each brother has 2 sisters. How many sisters does Sam have if Sam is a girl? Answer with the number and one sentence.\",\n  \"model\": \"qwen3.5:9b\",\n  \"reasoningEffort\": \"high\"\n}"
+        },
+        "description": "A thinking model writes its reasoning first. 'thinking' shows it; usage.completionTokens includes it. Needs `ollama pull qwen3.5:9b` first."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('Says which model answered', () => pm.expect(r.model).to.be.a('string').and.not.empty);",
+              "pm.test('Has a reply and token usage', () => { pm.expect(r.reply).to.be.a('string'); pm.expect(r.usage.completionTokens).to.be.above(0); });",
+              "pm.test('Shows its thinking', () => pm.expect(r.thinking).to.be.a('string').and.not.empty);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "After pull: gemma4:e4b with tools",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/tools/chat",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "tools",
+            "chat"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"What time is it in Tokyo, and what is 37 * 43?\",\n  \"model\": \"gemma4:e4b\"\n}"
+        },
+        "description": "Needs `ollama pull gemma4:e4b` first."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('Says which model answered', () => pm.expect(r.model).to.be.a('string').and.not.empty);",
+              "pm.test('Has a reply and token usage', () => { pm.expect(r.reply).to.be.a('string'); pm.expect(r.usage.completionTokens).to.be.above(0); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "After pull: Compare: Llama 8B vs Qwen 3.5 thinking - the sisters puzzle (answer: 1)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/compare",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "compare"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"prompt\": \"Sam has 3 brothers. Each brother has 2 sisters. How many sisters does Sam have if Sam is a girl? Answer with the number and one sentence.\",\n  \"models\": [\n    \"llama3.1:8b\",\n    \"qwen3.5:9b\"\n  ],\n  \"reasoningEffort\": \"high\"\n}"
+        },
+        "description": "Thinking takes longer: expect tens of seconds for Qwen. Needs `ollama pull qwen3.5:9b` first."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('One result per model', () => pm.expect(pm.response.json().results).to.have.lengthOf(2));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "After pull: Lab: tokens on qwen3.5:9b (another tokenizer)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/lab/tokens",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "lab",
+            "tokens"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"text\": \"The quick brown fox jumps over the lazy dog.\",\n  \"model\": \"qwen3.5:9b\",\n  \"claude\": false\n}"
+        },
+        "description": "Needs `ollama pull qwen3.5:9b` first."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "pm.test('Counted', () => pm.expect(pm.response.json().llama.tokens).to.be.a('number'));"
             ]
           }
         }

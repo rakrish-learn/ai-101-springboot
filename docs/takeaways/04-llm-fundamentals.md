@@ -2,7 +2,7 @@
 
 A revision sheet for [AI-101](../ROADMAP.md) step 4. The full explanations are in
 [concepts.md, section 4](../concepts.md#4-llm-fundamentals); the experiments are the
-[lab endpoints](../../README.md#llm-fundamentals-lab), in `src/main/java/com/example/ai101/lab/Lab.java`.
+[lab endpoints](../../README.md#llm-fundamentals-lab), in `src/main/java/com/example/ai101/ollama/lab/Lab.java`.
 All numbers are from real runs of `llama3.1:8b` on an M4 Pro.
 
 ## The 10 key takeaways

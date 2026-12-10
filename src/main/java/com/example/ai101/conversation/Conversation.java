@@ -16,14 +16,16 @@ public final class Conversation<M> {
     private final String id;
     private final String endpoint;
     private final String systemPrompt;
+    private final String model;
     private final ReentrantLock lock = new ReentrantLock();
     private volatile List<M> messages = List.of();
     private volatile Instant lastUsed;
 
-    Conversation(String id, String endpoint, String systemPrompt, Instant now) {
+    Conversation(String id, String endpoint, String systemPrompt, String model, Instant now) {
         this.id = id;
         this.endpoint = endpoint;
         this.systemPrompt = systemPrompt;
+        this.model = model;
         this.lastUsed = now;
     }
 
@@ -39,6 +41,11 @@ public final class Conversation<M> {
     /** Fixed when the conversation started. Empty means none. */
     public String systemPrompt() {
         return systemPrompt;
+    }
+
+    /** The model it started with, for stores where a request can choose one (local models); else null. */
+    public String model() {
+        return model;
     }
 
     /** The stored history, read-only. */

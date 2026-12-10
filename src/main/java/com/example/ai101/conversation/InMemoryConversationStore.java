@@ -39,7 +39,7 @@ public class InMemoryConversationStore<M> implements ConversationStore<M> {
     }
 
     @Override
-    public synchronized Conversation<M> startOrContinue(String id, String endpoint, String systemPrompt) {
+    public synchronized Conversation<M> startOrContinue(String id, String endpoint, String systemPrompt, String model) {
         Instant now = clock.instant();
         removeExpired(now);
 
@@ -47,7 +47,7 @@ public class InMemoryConversationStore<M> implements ConversationStore<M> {
         if (id == null || id.isBlank()) {
             makeRoomForOneMore();
             conversation = new Conversation<>(UUID.randomUUID().toString(), endpoint,
-                    systemPrompt != null ? systemPrompt : defaultSystemPrompt, now);
+                    systemPrompt != null ? systemPrompt : defaultSystemPrompt, model, now);
             conversations.put(conversation.id(), conversation);
         } else {
             conversation = conversations.get(id);
@@ -60,6 +60,10 @@ public class InMemoryConversationStore<M> implements ConversationStore<M> {
             // Changing who the model is halfway through would make the earlier answers inconsistent.
             if (systemPrompt != null && !systemPrompt.equals(conversation.systemPrompt())) {
                 throw new ConversationSystemPromptMismatchException(id);
+            }
+            // The same for the model: the history was written with it, and answers stay comparable.
+            if (model != null && !model.equals(conversation.model())) {
+                throw new ConversationModelMismatchException(id, conversation.model(), model);
             }
         }
         // Never wait: a second request on the same conversation at the same time is rejected, otherwise both

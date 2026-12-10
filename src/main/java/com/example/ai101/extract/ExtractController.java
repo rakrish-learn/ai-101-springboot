@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * Lists the extraction tasks and their schemas. Running one is per provider: POST /api/extract/{task}
- * (local, ollama/OllamaExtractController) or POST /api/claude/extract/{task} (paid).
+ * (local, openaicompat/LocalExtractController) or POST /api/claude/extract/{task} (paid).
  */
 @RestController
 @RequestMapping("/api/extract")

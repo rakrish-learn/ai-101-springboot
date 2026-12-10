@@ -1,7 +1,7 @@
-package com.example.ai101.lab;
+package com.example.ai101.ollama.lab;
 
 import com.example.ai101.claude.ClaudeTokenCounter;
-import com.example.ai101.lab.LabApi.*;
+import com.example.ai101.ollama.lab.LabApi.*;
 import com.example.ai101.ollama.OllamaClient;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -36,8 +36,9 @@ public class Lab {
 
     public TokensResponse tokens(TokensRequest request) {
         String text = LabApi.require(request.text(), "text");
-        int llamaTokens = ollama.countTokens(text);
-        TokenCount llama = new TokenCount(ollama.model(), (long) llamaTokens, perToken(text, llamaTokens), null);
+        String model = LabApi.model(request.model(), ollama.model());
+        int localTokens = ollama.countTokens(model, text);
+        TokenCount llama = new TokenCount(model, (long) localTokens, perToken(text, localTokens), null);
 
         TokenCount claudeCount = null;
         if (request.claude() == null || request.claude()) {
@@ -58,13 +59,14 @@ public class Lab {
 
     public NextTokensResponse nextTokens(NextTokensRequest request) {
         String prompt = LabApi.require(request.prompt(), "prompt");
+        String model = LabApi.model(request.model(), ollama.model());
         int top = within(request.top(), 1, 10, 5, "top");
         int maxTokens = within(request.maxTokens(), 1, 200, 30, "maxTokens");
         Map<String, Object> options = new LinkedHashMap<>(
                 request.options() != null ? request.options().toOllama() : Map.of("temperature", 0.0));
         options.put("num_predict", maxTokens);
 
-        JsonNode response = ollama.call("/api/chat", Map.of("model", ollama.model(), "stream", false,
+        JsonNode response = ollama.call("/api/chat", Map.of("model", model, "stream", false,
                 "messages", List.of(Map.of("role", "user", "content", prompt)),
                 "logprobs", true, "top_logprobs", top, "options", options));
 
@@ -80,7 +82,7 @@ public class Lab {
                 .sorted(Comparator.comparingDouble(Position::probability))
                 .limit(5)
                 .toList();
-        return new NextTokensResponse(ollama.model(), response.path("message").path("content").asString(""),
+        return new NextTokensResponse(model, response.path("message").path("content").asString(""),
                 positions, leastSure);
     }
 
@@ -88,6 +90,7 @@ public class Lab {
 
     public TemperatureResponse temperature(TemperatureRequest request) {
         String prompt = LabApi.require(request.prompt(), "prompt");
+        String model = LabApi.model(request.model(), ollama.model());
         int runs = within(request.runs(), 1, 10, 5, "runs");
         int maxTokens = within(request.maxTokens(), 1, 200, 60, "maxTokens");
         List<Double> temperatures = request.temperatures() == null || request.temperatures().isEmpty()
@@ -101,33 +104,34 @@ public class Lab {
         for (double t : temperatures) {
             List<String> answers = new ArrayList<>();
             for (int i = 0; i < runs; i++) {
-                JsonNode response = ollama.call("/api/chat", Map.of("model", ollama.model(), "stream", false,
+                JsonNode response = ollama.call("/api/chat", Map.of("model", model, "stream", false,
                         "messages", List.of(Map.of("role", "user", "content", prompt)),
                         "options", Map.of("temperature", t, "num_predict", maxTokens)));
                 answers.add(response.path("message").path("content").asString("").strip());
             }
             results.add(new TemperatureResult(t, new HashSet<>(answers).size(), answers));
         }
-        return new TemperatureResponse(ollama.model(), prompt, results);
+        return new TemperatureResponse(model, prompt, results);
     }
 
     // --- 4. Context window: a secret at the start of a long text ---
 
     public ContextResponse context(ContextRequest request) {
         int notes = within(request.fillerNotes(), 10, 3000, 300, "fillerNotes");
+        String model = LabApi.model(request.model(), ollama.model());
         Integer numCtx = request.numCtx();
         if (numCtx != null && numCtx < 256) throw new IllegalArgumentException("'numCtx' must be at least 256");
 
         String secret = String.valueOf(1000 + random.nextInt(9000));
         String text = "Remember this: the secret code is " + secret + ".\n\n" + filler(notes)
                 + "\n\nWhat is the secret code? Answer with the number only.";
-        int textTokens = ollama.countTokens(text);
+        int textTokens = ollama.countTokens(model, text);
 
         Map<String, Object> options = new LinkedHashMap<>();
         options.put("temperature", 0.0);
         options.put("num_predict", 20);
         if (numCtx != null) options.put("num_ctx", numCtx);
-        JsonNode response = ollama.call("/api/chat", Map.of("model", ollama.model(), "stream", false,
+        JsonNode response = ollama.call("/api/chat", Map.of("model", model, "stream", false,
                 "messages", List.of(Map.of("role", "user", "content", text)), "options", options));
 
         int tokensRead = response.path("prompt_eval_count").asInt();
@@ -140,7 +144,7 @@ public class Lab {
                   + (found ? "The reply still has the secret: a lucky guess." : "The model answered anyway, without the secret.")
                 : "The whole text fit (" + textTokens + " tokens; " + tokensRead + " read, including the chat template). "
                   + (found ? "The model found the secret." : "It all fit, yet the model missed the secret: long inputs can lose details.");
-        return new ContextResponse(ollama.model(), numCtx, secret, textTokens, tokensRead, cutOff, reply, found, explanation);
+        return new ContextResponse(model, numCtx, secret, textTokens, tokensRead, cutOff, reply, found, explanation);
     }
 
     static String filler(int notes) {
@@ -157,7 +161,12 @@ public class Lab {
     // --- 5. The model file: parameters, quantization, context, speed ---
 
     public ModelResponse model() {
-        JsonNode show = ollama.show();
+        return model(null);
+    }
+
+    public ModelResponse model(String requested) {
+        String model = LabApi.model(requested, ollama.model());
+        JsonNode show = ollama.show(model);
         JsonNode details = show.path("details");
         JsonNode info = show.path("model_info");
         String arch = info.path("general.architecture").asString("");
@@ -165,11 +174,11 @@ public class Lab {
 
         long fileBytes = 0;
         for (JsonNode m : ollama.tags().path("models")) {
-            if (ollama.model().equals(m.path("name").asString())) fileBytes = m.path("size").asLong();
+            if (model.equals(m.path("name").asString())) fileBytes = m.path("size").asLong();
         }
 
         // A short generation, to measure speed: reading the prompt vs writing the answer.
-        JsonNode run = ollama.call("/api/generate", Map.of("model", ollama.model(), "stream", false,
+        JsonNode run = ollama.call("/api/generate", Map.of("model", model, "stream", false,
                 "prompt", "Write two sentences about the sea.", "options", Map.of("temperature", 0.0, "num_predict", 40)));
         Speed speed = new Speed(run.path("prompt_eval_count").asInt(),
                 perSecond(run.path("prompt_eval_count").asLong(), run.path("prompt_eval_duration").asLong()),
@@ -193,7 +202,7 @@ public class Lab {
         explanations.put("speed", "Reading the prompt is much faster than writing: the prompt is processed all at once, "
                 + "but the answer is written one token at a time. That's also why output tokens cost more on paid APIs.");
 
-        return new ModelResponse(ollama.model(), details.path("family").asString(""), parameters,
+        return new ModelResponse(model, details.path("family").asString(""), parameters,
                 details.path("parameter_size").asString(""), details.path("quantization_level").asString(""),
                 fileGb, bits, at16Bit, info.path(arch + ".context_length").asLong(), info.path(arch + ".vocab_size").asLong(),
                 info.path(arch + ".block_count").asLong(), info.path(arch + ".embedding_length").asLong(),

@@ -1,7 +1,7 @@
 package com.example.ai101.prompts;
 
 import com.example.ai101.api.ModelOptions;
-import com.example.ai101.ollama.OllamaClient;
+import com.example.ai101.openaicompat.OpenAiCompatClient;
 import com.example.ai101.trace.AiTrace;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
@@ -32,13 +32,15 @@ public class PromptController {
     public record PromptResponse(String template, String model, String system, String prompt, String reply) {}
 
     private final PromptTemplates templates;
-    private final OllamaClient ollama;
+    private final OpenAiCompatClient client;
+    private final String model;
     private final String defaultSystemPrompt;
 
-    public PromptController(PromptTemplates templates, OllamaClient ollama,
+    public PromptController(PromptTemplates templates, OpenAiCompatClient client, @Value("${ollama.model}") String model,
                             @Value("${chat.system-prompt:}") String defaultSystemPrompt) {
         this.templates = templates;
-        this.ollama = ollama;
+        this.client = client;
+        this.model = model;
         this.defaultSystemPrompt = defaultSystemPrompt;
     }
 
@@ -57,8 +59,11 @@ public class PromptController {
         String system = req.system() != null ? req.system() : defaultSystemPrompt;
         AiTrace.log.info("template {}: {}", name, AiTrace.preview(prompt));
 
-        String reply = ollama.chat(system, List.of(Map.of("role", "user", "content", prompt)), List.of(),
-                req.options()).content();
-        return new PromptResponse(name, ollama.model(), system, prompt, reply);
+        if (req.options() != null && req.options().num_ctx() != null) {
+            throw new IllegalArgumentException("'options.num_ctx' can't be set through the OpenAI-compatible API");
+        }
+        String reply = client.chat(model, system, List.of(Map.of("role", "user", "content", prompt)), List.of(),
+                req.options(), null).message().content();
+        return new PromptResponse(name, model, system, prompt, reply);
     }
 }

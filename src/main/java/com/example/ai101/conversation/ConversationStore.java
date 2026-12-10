@@ -33,7 +33,17 @@ public interface ConversationStore<M> {
      * @throws ConversationSystemPromptMismatchException a different system prompt for an existing one (400)
      * @throws ConversationBusyException         another request is using it right now (409)
      */
-    Conversation<M> startOrContinue(String id, String endpoint, String systemPrompt);
+    default Conversation<M> startOrContinue(String id, String endpoint, String systemPrompt) {
+        return startOrContinue(id, endpoint, systemPrompt, null);
+    }
+
+    /**
+     * The same, for stores where a request chooses the model. A new conversation keeps {@code model}; a
+     * continued one keeps its own, and {@code model} may be null (use it) or the same.
+     *
+     * @throws ConversationModelMismatchException a different model for an existing conversation (400)
+     */
+    Conversation<M> startOrContinue(String id, String endpoint, String systemPrompt, String model);
 
     /** {@link #startOrContinue(String, String, String)} with the default system prompt. */
     default Conversation<M> startOrContinue(String id, String endpoint) {

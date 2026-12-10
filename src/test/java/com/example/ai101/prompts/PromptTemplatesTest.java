@@ -1,7 +1,7 @@
 package com.example.ai101.prompts;
 
 import com.example.ai101.api.ApiExceptionHandler;
-import com.example.ai101.ollama.OllamaClient;
+import com.example.ai101.openaicompat.OpenAiCompatClient;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -54,18 +54,18 @@ class PromptTemplatesTest {
 
     @Test
     void runsATemplateAgainstTheLocalModel() throws Exception {
-        RestClient.Builder builder = RestClient.builder().baseUrl("http://ollama.test");
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://ollama.test/v1");
         MockRestServiceServer ollama = MockRestServiceServer.bindTo(builder).build();
-        ollama.expect(requestTo("http://ollama.test/api/chat"))
+        ollama.expect(requestTo("http://ollama.test/v1/chat/completions"))
                 .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers
                         .jsonPath("$.messages[0].content").value("Be brief."))
                 .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers
                         .jsonPath("$.messages[1].content").value(org.hamcrest.Matchers.endsWith("Review: Loved it!\nSentiment:")))
                 .andRespond(withSuccess("""
-                        {"message":{"role":"assistant","content":"positive"}}
+                        {"choices":[{"message":{"role":"assistant","content":"positive"}}]}
                         """, MediaType.APPLICATION_JSON));
         MockMvc mvc = MockMvcBuilders.standaloneSetup(
-                        new PromptController(templates, new OllamaClient(builder.build(), "llama3.1:8b"), "Be brief."))
+                        new PromptController(templates, new OpenAiCompatClient(builder.build()), "llama3.1:8b", "Be brief."))
                 .setControllerAdvice(new ApiExceptionHandler()).build();
 
         mvc.perform(get("/api/prompts")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(6));

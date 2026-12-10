@@ -361,6 +361,188 @@ Content-Type: application/json
 ### The model file: parameters, quantization, context length, speed on this machine
 GET http://localhost:8080/api/lab/model
 
+### ---------- Multiple models (free) ----------
+
+### All installed models: size, quantization, capabilities, license, loaded or not
+GET http://localhost:8080/api/models
+
+### Model 1/2: choose a model - saves the conversation id
+POST http://localhost:8080/api/chat
+Content-Type: application/json
+
+{
+  "message": "My name is Sam. What is the capital of Australia?",
+  "model": "llama3.2:1b"
+}
+
+> {% client.global.set("localConversationId", response.body.conversationId); %}
+
+### Model 2/2: continue - no model needed, the conversation keeps llama3.2:1b
+POST http://localhost:8080/api/chat
+Content-Type: application/json
+
+{
+  "message": "What is my name?",
+  "conversationId": "{{localConversationId}}"
+}
+
+### View it - shows its model
+GET http://localhost:8080/api/llama/conversations/{{localConversationId}}
+
+### Another model mid-conversation -> expect 400
+POST http://localhost:8080/api/chat
+Content-Type: application/json
+
+{
+  "message": "Hi",
+  "conversationId": "{{localConversationId}}",
+  "model": "llama3.1:8b"
+}
+
+### Forget it -> 204
+DELETE http://localhost:8080/api/llama/conversations/{{localConversationId}}
+
+### Forget ALL local conversations -> {"deleted": n}
+DELETE http://localhost:8080/api/llama/conversations
+
+### No model -> the default, llama3.1:8b
+POST http://localhost:8080/api/chat
+Content-Type: application/json
+
+{
+  "message": "Say hello in five words."
+}
+
+### Tools with the 1B - wrong at 37 * 43 alone, right with the calculator
+POST http://localhost:8080/api/tools/chat
+Content-Type: application/json
+
+{
+  "message": "What is 37 * 43? Use the calculator.",
+  "model": "llama3.2:1b"
+}
+
+### Model not installed -> expect 400
+POST http://localhost:8080/api/chat
+Content-Type: application/json
+
+{
+  "message": "Hi",
+  "model": "no-such-model:1b"
+}
+
+### num_ctx isn't in the OpenAI-compatible API -> expect 400
+POST http://localhost:8080/api/chat
+Content-Type: application/json
+
+{
+  "message": "Hi",
+  "options": {
+    "num_ctx": 4096
+  }
+}
+
+### The /api/llama/chat alias takes a model too
+POST http://localhost:8080/api/llama/chat
+Content-Type: application/json
+
+{
+  "message": "Say hello in five words.",
+  "model": "llama3.2:1b"
+}
+
+### Compare 1B vs 8B: arithmetic (37 x 43 = 1591)
+POST http://localhost:8080/api/compare
+Content-Type: application/json
+
+{
+  "prompt": "What is 37 * 43? Answer with the number only.",
+  "models": [
+    "llama3.2:1b",
+    "llama3.1:8b"
+  ]
+}
+
+### Compare 1B vs 8B: German
+POST http://localhost:8080/api/compare
+Content-Type: application/json
+
+{
+  "prompt": "Translate into German: The train was late, so I missed the meeting with my colleague.",
+  "models": [
+    "llama3.2:1b",
+    "llama3.1:8b"
+  ]
+}
+
+### Compare 3 models -> expect 400 (at most models.max-loaded = 2)
+POST http://localhost:8080/api/compare
+Content-Type: application/json
+
+{
+  "prompt": "Hi",
+  "models": [
+    "llama3.2:1b",
+    "llama3.1:8b",
+    "qwen3.5:9b"
+  ]
+}
+
+### ---------- After `ollama pull qwen3.5:9b` and `ollama pull gemma4:e4b` (free) ----------
+# Until then these return 400 (compare: an error in the Qwen row), with the pull command to run.
+
+### Qwen 3.5, thinking off
+POST http://localhost:8080/api/chat
+Content-Type: application/json
+
+{
+  "message": "Sam has 3 brothers. Each brother has 2 sisters. How many sisters does Sam have if Sam is a girl? Answer with the number and one sentence.",
+  "model": "qwen3.5:9b",
+  "reasoningEffort": "none"
+}
+
+### Qwen 3.5, thinking on - see "thinking", and compare tokens and time
+POST http://localhost:8080/api/chat
+Content-Type: application/json
+
+{
+  "message": "Sam has 3 brothers. Each brother has 2 sisters. How many sisters does Sam have if Sam is a girl? Answer with the number and one sentence.",
+  "model": "qwen3.5:9b",
+  "reasoningEffort": "high"
+}
+
+### Gemma 4 with tools
+POST http://localhost:8080/api/tools/chat
+Content-Type: application/json
+
+{
+  "message": "What time is it in Tokyo, and what is 37 * 43?",
+  "model": "gemma4:e4b"
+}
+
+### Compare Llama 8B vs Qwen 3.5 thinking: the sisters puzzle (answer: 1). Qwen takes tens of seconds.
+POST http://localhost:8080/api/compare
+Content-Type: application/json
+
+{
+  "prompt": "Sam has 3 brothers. Each brother has 2 sisters. How many sisters does Sam have if Sam is a girl? Answer with the number and one sentence.",
+  "models": [
+    "llama3.1:8b",
+    "qwen3.5:9b"
+  ],
+  "reasoningEffort": "high"
+}
+
+### Lab with another model: Qwen's tokenizer
+POST http://localhost:8080/api/lab/tokens
+Content-Type: application/json
+
+{
+  "text": "The quick brown fox jumps over the lazy dog.",
+  "model": "qwen3.5:9b",
+  "claude": false
+}
+
 ### ---------- Claude (PAID - every request is billed) ----------
 
 ### Chat - Claude

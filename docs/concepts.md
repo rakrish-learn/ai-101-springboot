@@ -12,7 +12,7 @@ later levels.
 | 2 | [Prompt engineering](#2-prompt-engineering) | built |
 | 3 | [Structured output](#3-structured-output) | built |
 | 4 | [LLM fundamentals](#4-llm-fundamentals) | built |
-| 5 | Multiple models, OpenAI-compatible API | next |
+| 5 | [Multiple models, OpenAI-compatible API](#5-multiple-models) | built |
 | 6 | Multimodal (vision) | |
 | 7 | RAG | |
 | 8 | Guardrails | |
@@ -36,9 +36,10 @@ as a calculator, and use the result. The model never runs anything itself.
 4. The model answers using the result, or asks for another tool. This loop is the core of every "agent".
 
 **In this project.** `tools/AgentTool` describes a tool once. `claudeDefinition()` builds Claude's
-format, `ollamaDefinition()` builds Ollama's. `tools/ToolRunner` runs whatever the model asks for and turns
-any problem into an error result. The loops are in `OllamaToolChatService` and `ClaudeToolChatService`; put
-them side by side and only the message format differs.
+format, `openAiDefinition()` the OpenAI-compatible one used for local models. `tools/ToolRunner` runs
+whatever the model asks for and turns any problem into an error result. The loops are in
+`openaicompat/LocalChatService` and `claude/ClaudeToolChatService`; put them side by side and only the
+message format differs.
 
 **Trade-offs.**
 - The model decides *when* to call a tool from the description, so write descriptions carefully.
@@ -46,8 +47,8 @@ them side by side and only the message format differs.
   `*.max-tool-rounds`.
 - Small local models are less reliable at picking tools than large hosted ones.
 
-**In Python.** Same loop. Ollama: `POST /api/chat` with a `tools` list (raw HTTP, or the `ollama`
-package). Claude: the `anthropic` package, `client.messages.create(..., tools=[...])`, then check
+**In Python.** Same loop. Local models: the `openai` package pointed at Ollama (see
+[section 5](#in-python-1)), or Ollama's own `POST /api/chat` with a `tools` list. Claude: the `anthropic` package, `client.messages.create(..., tools=[...])`, then check
 `stop_reason == "tool_use"`.
 
 ---
@@ -236,8 +237,8 @@ Three levels of enforcement, plus the app's own checks:
 | Level | How | Guarantees |
 |---|---|---|
 | Prompt only | "Reply with JSON like this..." | Nothing: chatty text, missing fields or broken JSON are possible |
-| JSON mode | Ollama `format: "json"` | Parseable JSON, any shape |
-| Schema (*constrained decoding*) | Ollama `format: <schema>`, Claude `output_config.format` | The shape. While the model writes, tokens that would break the schema aren't allowed. |
+| JSON mode | `response_format: {"type": "json_object"}` (Ollama's own API: `format: "json"`) | Parseable JSON, any shape |
+| Schema (*constrained decoding*) | `response_format: {"type": "json_schema", ...}` (Ollama's own: `format: <schema>`), Claude `output_config.format` | The shape. While the model writes, tokens that would break the schema aren't allowed. |
 | **Validation in the app** | Check the answer against the full schema | The rules (ranges, formats), whatever the provider did |
 | **Retry with feedback** | Send the errors back and ask again | A second chance, usually enough |
 
@@ -533,3 +534,123 @@ print(Anthropic().messages.count_tokens(model="claude-haiku-5-5",
 
 Hugging Face's `transformers` library shows the same things directly, without Ollama: the tokenizer
 (`AutoTokenizer`), and the model's output scores for every vocabulary token.
+
+
+---
+
+## 5. Multiple models
+
+**What it is.** There are many model families (Llama, Qwen, Gemma, Mistral, DeepSeek, ...), each in
+several sizes. Using more than one lets you pick the cheapest model that is good enough for a task, and
+see what size, training and "thinking" change. The app needs one way to talk to all of them.
+
+### The OpenAI-compatible API: one format for many servers
+
+OpenAI's *Chat Completions* request (`POST /v1/chat/completions`) became the common format of the
+industry. Ollama, LM Studio, vLLM and llama.cpp speak it, and so do many hosted providers (DeepSeek,
+Groq, Together, OpenRouter, Mistral, Google Gemini through a compatibility endpoint). Code written
+for it reaches any of them by changing the base URL and the API key.
+
+**"OpenAI-compatible" names the format, not the destination.** Here the requests go to Ollama on this
+machine (`http://localhost:11434/v1`): no key, no cost, nothing sent to OpenAI.
+
+```
+POST /v1/chat/completions
+{"model": "llama3.2:1b", "messages": [{"role": "user", "content": "What is 37 * 43?"}],
+ "temperature": 0, "tools": [...], "reasoning_effort": "low", "response_format": {...}}
+
+→ {"choices": [{"message": {"role": "assistant", "content": "...", "tool_calls": [...]},
+               "finish_reason": "stop"}],
+   "usage": {"prompt_tokens": 39, "completion_tokens": 2, "total_tokens": 41}}
+```
+
+(OpenAI has a newer format, the *Responses* API, but Chat Completions is the one other servers copy.)
+
+### Two doors, one server
+
+Ollama also has its own API (`/api/chat`, `/api/show`, ...). The app uses the standard door for every
+text it generates, and Ollama's own door only where the standard has nothing:
+
+| Need | Standard (`/v1`) | Ollama's own (`/api`) | So the app uses |
+|---|---|---|---|
+| Chat, tools, structured output, thinking | ✅ | ✅ | standard |
+| Model details: parameters, quantization, license, capabilities | names only (`/v1/models`) | `/api/show`, `/api/tags` | Ollama's: `GET /api/models` |
+| What's in memory, unloading | ❌ | `/api/ps`, `keep_alive: 0` | Ollama's: the memory limit |
+| Next-token probabilities (`logprobs`) | in OpenAI's standard, not in Ollama's `/v1` | ✅ | Ollama's: the lab |
+| Context window size (`num_ctx`) | ❌ (hosted providers fix it) | `options.num_ctx` | Ollama's: the lab; chat returns 400 |
+| Timings (loading, reading, writing) | ❌ | `load_duration`, ... | Ollama's: the lab |
+
+The same request in both formats differs in small ways that matter when you write the code:
+
+| | Standard | Ollama's own |
+|---|---|---|
+| Sampling settings | top level: `"temperature": 0` | nested: `"options": {"temperature": 0}` |
+| Tool call arguments | a JSON **string**: `"{\"expression\":\"37 * 43\"}"` | a JSON object |
+| A tool result | `{"role": "tool", "tool_call_id": "call_1", ...}` | `{"role": "tool", ...}` (no id) |
+| Tokens | `usage.prompt_tokens`, `completion_tokens` | `prompt_eval_count`, `eval_count` |
+| Thinking | `reasoning_effort`; the reply's `reasoning` | `think`; the reply's `message.thinking` |
+| Structured output | `response_format` | `format` |
+
+### Size: what parameters buy
+
+From real runs at temperature 0, same prompts, same tokenizer (both Llama, 128,256 tokens):
+
+| | `llama3.2:1b` | `llama3.1:8b` |
+|---|---|---|
+| Parameters | 1.24 billion | 8.03 billion |
+| Layers × width | 16 × 2,048 | 32 × 4,096 |
+| Quantization | Q8_0 (8.5 bits) | Q4_K_M (4.9 bits) |
+| File / in memory | 1.3 GB / 2.6 GB | 4.9 GB / 9.2 GB |
+| Writes | about 155 tokens/s | about 50 tokens/s |
+| 37 × 43 | 741 ❌ (1591 ✅ with the calculator tool) | 1591 ✅ |
+| A sentence into German | wrong article ❌ | correct ✅ |
+| Author of *The Remains of the Day* | ✅ | ✅ |
+| Bat-and-ball puzzle (5 cents) | 5 cents ✅ | 5 cents ✅ |
+| Ringed planets in order from the Sun | Saturn before Jupiter ❌ | Saturn before Jupiter ❌ |
+| Sam (a girl), 3 brothers with 2 sisters each: Sam's sisters? (1) | 0 ❌ | 3 ❌ |
+
+- **Small models are fast and cheap, and know less.** Simple facts survive; arithmetic, grammar and
+  reasoning go first. A tool makes up for the arithmetic: the model only has to ask.
+- **Bigger isn't automatically right.** The 8B got the planet order and the sisters puzzle wrong too.
+  Comparing on *your* tasks (roadmap step 9, evaluation) beats a size label.
+- **Names like "8B" are approximate**, and some models count differently: a *mixture-of-experts* (MoE)
+  model has many parameters but uses only some of them per token, and "effective" sizes such as
+  Gemma's `e4b` describe what runs, not what's stored.
+
+### Thinking models
+
+Some models (e.g. Qwen 3.5, Gemma 4, DeepSeek-R1) can write their reasoning before the answer. The
+standard asks for it with `reasoning_effort` (`none`, `low`, `medium`, `high`); Ollama returns the
+reasoning separately from the answer.
+
+- **It helps on multi-step problems** and costs tokens and time: the reasoning is written token by
+  token, like the answer.
+- **The app shows it once and doesn't keep it** in the conversation: the next turn sends only the
+  answers, so the history doesn't grow with reasoning.
+- `GET /api/models` shows which models can think (`capabilities`, `thinkingValues`).
+
+To be measured once `qwen3.5:9b` is pulled: the sisters puzzle with thinking off and on.
+
+### Several models on one machine
+
+A model must be loaded into memory to answer, and loading takes seconds. Ollama keeps a model for 5
+minutes after its last use. The app allows at most `models.max-loaded` (2) at once, and before loading
+another it unloads the one used longest ago (`ModelMemoryGuard`). A conversation keeps its model, so
+an answer never switches model halfway through.
+
+### In Python
+
+```python
+from openai import OpenAI   # pip install openai
+
+# The library requires a key; Ollama ignores it. For a hosted provider: its URL and a real key.
+client = OpenAI(base_url="http://localhost:11434/v1", api_key="ollama")
+
+for model in ["llama3.2:1b", "llama3.1:8b"]:
+    r = client.chat.completions.create(model=model, temperature=0,
+        messages=[{"role": "user", "content": "What is 37 * 43? Answer with the number only."}])
+    print(model, r.choices[0].message.content, r.usage.prompt_tokens, r.usage.completion_tokens)
+```
+
+The earlier Python examples in this file use Ollama's own API (`/api/chat`); both work. Tools,
+`response_format` and `reasoning_effort` go in the same `create(...)` call.

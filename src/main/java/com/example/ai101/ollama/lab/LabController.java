@@ -1,6 +1,6 @@
-package com.example.ai101.lab;
+package com.example.ai101.ollama.lab;
 
-import com.example.ai101.lab.LabApi.*;
+import com.example.ai101.ollama.lab.LabApi.*;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -38,12 +38,12 @@ public class LabController {
     /** A secret at the start of a long text: does the model still see it? */
     @PostMapping("/context")
     public ContextResponse context(@RequestBody(required = false) ContextRequest request) {
-        return lab.context(request == null ? new ContextRequest(null, null) : request);
+        return lab.context(request == null ? new ContextRequest(null, null, null) : request);
     }
 
     /** What's in the model file: parameters, quantization, context length, and how fast it runs here. */
     @GetMapping("/model")
-    public ModelResponse model() {
-        return lab.model();
+    public ModelResponse model(@RequestParam(required = false) String name) {
+        return lab.model(name);
     }
 }

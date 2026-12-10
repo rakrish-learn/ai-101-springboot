@@ -78,11 +78,15 @@ it and change that line; see "Trying other models" below.
   as large as your free memory will be slow or fail to load.
 - **Context window:** Ollama gives each model a context window (`CONTEXT` in `ollama ps`; 32768 here),
   usually smaller than the model's maximum. A longer input is cut from the start without any error.
-  Requests can set their own with `options.num_ctx`. A bigger window needs more memory: `llama3.1:8b`
+  A request to Ollama's own API can set its own with `options.num_ctx` (the app's lab does). A bigger window needs more memory: `llama3.1:8b`
   is a 4.9 GB file but used 9.2 GB loaded with a 32768-token window.
 - **Everything stays on your machine.** No account is needed, and prompts aren't sent anywhere.
-- **Raw API:** the app calls `POST /api/chat`. You can call it yourself:
+- **Two APIs, one server.** Ollama speaks the OpenAI-compatible format at `/v1` (the app generates all
+  text there) and its own format at `/api` (the app uses it for model details, memory and the lab). You
+  can call either yourself:
   ```sh
+  curl -s localhost:11434/v1/chat/completions \
+    -d '{"model":"llama3.1:8b","messages":[{"role":"user","content":"Hi"}]}'
   curl -s localhost:11434/api/chat \
     -d '{"model":"llama3.1:8b","messages":[{"role":"user","content":"Hi"}],"stream":false}'
   ```
@@ -90,20 +94,30 @@ it and change that line; see "Trying other models" below.
 ## Trying other models
 
 1. Find a model in the [Ollama library](https://ollama.com/library). For `/api/tools/chat`, pick one
-   marked as supporting **tools**.
-2. Check its size against your free memory and disk space.
+   marked as supporting **tools**; for `reasoningEffort`, one marked **thinking**.
+2. Check its size against your free memory and disk space. The app keeps at most 2 models in memory
+   (`models.max-loaded`).
 3. `ollama pull <model>`
-4. Set `ollama.model=<model>` in `src/main/resources/application.properties` and restart the app.
-5. Every response's `model` field shows which model answered.
+4. Send `"model": "<model>"` with a chat request. No restart; `GET /api/models` lists what's installed.
+5. To make it the default, set `ollama.model=<model>` in `src/main/resources/application.properties`.
 
-Roadmap step 5 adds choosing the model per request, with no restart needed.
+Models used in this project:
+
+| Model | Size | Can | License |
+|---|---|---|---|
+| `llama3.1:8b` (default) | 4.9 GB | tools | Llama 3.1 Community License |
+| `llama3.2:1b` | 1.3 GB | tools | Llama 3.2 Community License: the same terms, plus no rights to its *multimodal* models for individuals and companies based in the EU (end users of a product are not affected) |
+| `qwen3.5:9b` (to pull) | about 7 GB | tools, thinking, images | check after pulling |
+| `gemma4:e4b` (to pull) | about 7 to 10 GB | tools, thinking, images, audio | check after pulling |
+
+Read any model's license with `ollama show <model> --license`, or in `GET /api/models`.
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
 | App returns **503** "Ollama not reachable" | The server isn't running | `ollama serve`, or `brew services start ollama` |
-| App returns **502** with "run `ollama pull …`" | The model named in `ollama.model` isn't downloaded | `ollama pull <model>` |
+| App returns **400** (chat) or **502** (lab) with "run `ollama pull …`" | The model isn't downloaded | `ollama pull <model>` |
 | `ollama serve` fails because port 11434 is in use | A server is already running (by hand or as a service) | Use the running one, or stop it first |
 | `/api/tools/chat` fails or ignores the tools | The model doesn't support tool calling | Choose a model marked "tools" in the library |
 | Very slow answers | Model too big for your memory, or it's loading after a pause | Try a smaller model; the second request is faster |

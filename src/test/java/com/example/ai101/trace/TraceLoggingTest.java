@@ -1,10 +1,11 @@
 package com.example.ai101.trace;
 
 import com.example.ai101.api.ChatApi.ChatRequest;
-import com.example.ai101.ollama.OllamaChatService;
-import com.example.ai101.ollama.OllamaController;
-import com.example.ai101.ollama.OllamaToolChatService;
-import com.example.ai101.ollama.OllamaClient;
+import com.example.ai101.openaicompat.LocalChatService;
+import com.example.ai101.openaicompat.LocalController;
+import com.example.ai101.openaicompat.OpenAiCompatApi.LocalAnswer;
+import com.example.ai101.openaicompat.OpenAiCompatApi.TokenUsage;
+import com.example.ai101.openaicompat.OpenAiCompatClient;
 import com.example.ai101.tools.CalculatorTool;
 import com.example.ai101.tools.CurrentTimeTool;
 import com.example.ai101.TestStores;
@@ -31,7 +32,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** The model traffic log shows each step of the workflow. Fake Ollama, no network. */
+/** The model traffic log shows each step of the workflow. Fake model server, no network. */
 @ExtendWith(OutputCaptureExtension.class)
 class TraceLoggingTest {
 
@@ -45,48 +46,49 @@ class TraceLoggingTest {
 
     @Test
     void toolLoopLogsEveryStepWithTokensAndJson(CapturedOutput output) {
-        RestClient.Builder builder = RestClient.builder().baseUrl("http://ollama.test");
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://ollama.test/v1");
         MockRestServiceServer ollama = MockRestServiceServer.bindTo(builder).build();
-        OllamaClient client = new OllamaClient(builder.build(), "llama3.1:8b");
-        var service = new OllamaToolChatService(client, List.of(new CalculatorTool(), new CurrentTimeTool()), TestStores.ollama(), 10);
+        var service = new LocalChatService(new OpenAiCompatClient(builder.build()),
+                List.of(new CalculatorTool(), new CurrentTimeTool()), TestStores.ollama(), "llama3.1:8b", 10);
 
-        ollama.expect(requestTo("http://ollama.test/api/chat")).andRespond(withSuccess("""
-                {"message":{"role":"assistant","content":"",
-                 "tool_calls":[{"function":{"name":"calculate","arguments":{"expression":"6 * 7"}}}]},
-                 "prompt_eval_count":210,"eval_count":18,"total_duration":900000000}
+        ollama.expect(requestTo("http://ollama.test/v1/chat/completions")).andRespond(withSuccess("""
+                {"choices":[{"message":{"role":"assistant","content":"","reasoning":"I should use the calculator.",
+                  "tool_calls":[{"id":"c1","type":"function","function":{"name":"calculate","arguments":"{\\"expression\\":\\"6 * 7\\"}"}}]}}],
+                 "usage":{"prompt_tokens":210,"completion_tokens":18,"total_tokens":228}}
                 """, MediaType.APPLICATION_JSON));
-        ollama.expect(requestTo("http://ollama.test/api/chat")).andRespond(withSuccess("""
-                {"message":{"role":"assistant","content":"6 * 7 = 42"},"prompt_eval_count":245,"prompt_eval_cached_count":210,"eval_count":9}
+        ollama.expect(requestTo("http://ollama.test/v1/chat/completions")).andRespond(withSuccess("""
+                {"choices":[{"message":{"role":"assistant","content":"6 * 7 = 42"}}],
+                 "usage":{"prompt_tokens":245,"completion_tokens":9,"total_tokens":254}}
                 """, MediaType.APPLICATION_JSON));
 
-        service.ask(ChatRequest.of("What is 6 * 7?", null));
+        service.ask(ChatRequest.of("What is 6 * 7?", null), true);
 
         String log = output.getAll();
         assertTrue(log.contains("user: \"What is 6 * 7?\""), log);
         assertTrue(log.contains("round 1"), log);
-        assertTrue(log.contains("→ ollama llama3.1:8b: 1 message(s), tools ["), log);
-        assertTrue(log.contains("← ollama: tool call(s) [calculate {expression=6 * 7}] (tokens in 210 / out 18"), log);
+        assertTrue(log.contains("→ openai-compatible llama3.1:8b: 1 message(s), 2 tool(s)"), log);
+        assertTrue(log.contains("← openai-compatible llama3.1:8b: tool call(s) [calculate {\"expression\":\"6 * 7\"}], "
+                + "after thinking \"I should use the calculator.\" (tokens in 210 / out 18"), log);
         assertTrue(log.contains("tool calculate {expression=6 * 7} → 42"), log);
         assertTrue(log.contains("round 2"), log);
-        assertTrue(log.contains("→ ollama llama3.1:8b: 3 message(s)"), log);
-        assertTrue(log.contains("← ollama: answer \"6 * 7 = 42\" (tokens in 245 (210 from cache) / out 9"), log);
+        assertTrue(log.contains("→ openai-compatible llama3.1:8b: 3 message(s)"), log);
+        assertTrue(log.contains("← openai-compatible llama3.1:8b: answer \"6 * 7 = 42\" (tokens in 245 / out 9"), log);
         // DEBUG level: the full JSON both ways.
-        assertTrue(log.contains("ollama request JSON:"), log);
-        assertTrue(log.contains("ollama response JSON:"), log);
-        assertTrue(log.contains("\"prompt_eval_count\""), log);
+        assertTrue(log.contains("openai-compatible request JSON:"), log);
+        assertTrue(log.contains("openai-compatible response JSON:"), log);
+        assertTrue(log.contains("\"prompt_tokens\""), log);
     }
 
     @Test
     void eachRequestGetsAnIdAndASummaryLine(CapturedOutput output) throws Exception {
-        OllamaChatService llama = mock(OllamaChatService.class);
+        LocalChatService llama = mock(LocalChatService.class);
         String[] idDuringRequest = new String[1];
-        when(llama.model()).thenReturn("llama3.1:8b");
-        when(llama.ask(any())).thenAnswer(inv -> {
+        when(llama.ask(any(), org.mockito.ArgumentMatchers.anyBoolean())).thenAnswer(inv -> {
             idDuringRequest[0] = MDC.get("reqId");
             AiTrace.modelCall();
-            return new com.example.ai101.api.ChatAnswer("hi", "c1");
+            return new LocalAnswer("llama3.1:8b", "hi", null, List.of(), TokenUsage.NONE, 0.1, "c1");
         });
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(new OllamaController(llama, mock(OllamaToolChatService.class), TestStores.ollama()))
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new LocalController(llama, TestStores.ollama()))
                 .addFilters(new RequestTraceFilter())
                 .build();
 
